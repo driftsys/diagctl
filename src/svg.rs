@@ -50,6 +50,14 @@ const BUNDLED_FAMILY: &str = "DejaVu Sans";
 /// Used only by the `label-overflow` check; the shared `load` path keeps its empty-font tree
 /// so the other checks are unaffected.
 pub fn shaped_tree(svg: &Svg) -> anyhow::Result<usvg::Tree> {
+    Ok(usvg::Tree::from_str(&svg.raw, &bundled_font_options())?)
+}
+
+/// usvg options whose font DB holds only the bundled font, which every
+/// `font-family` resolves to. Used by `label-overflow` and by the `optimize`
+/// pixel-parity check, so that text is shaped and rendered the same way on
+/// every platform.
+pub fn bundled_font_options() -> usvg::Options<'static> {
     let mut opt = usvg::Options::default();
     {
         let db = opt.fontdb_mut();
@@ -61,7 +69,7 @@ pub fn shaped_tree(svg: &Svg) -> anyhow::Result<usvg::Tree> {
         db.set_fantasy_family(BUNDLED_FAMILY);
     }
     opt.font_family = BUNDLED_FAMILY.to_string();
-    Ok(usvg::Tree::from_str(&svg.raw, &opt)?)
+    opt
 }
 
 #[cfg(test)]

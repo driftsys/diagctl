@@ -10,6 +10,7 @@ use std::path::PathBuf;
   diagctl check docs/diagrams/*.svg
   diagctl check --target markdown docs/diagrams/*.svg
   diagctl check --json docs/diagrams/*.svg
+  diagctl optimize --write docs/diagrams/*.svg
 
 Documentation: https://github.com/driftsys/diagctl#readme"
 )]
@@ -39,14 +40,20 @@ pub enum Command {
         #[arg(required = true, value_name = "FILE")]
         files: Vec<PathBuf>,
     },
-    /// (not yet implemented) Conservative SVGO-style optimization
+    /// Optimize SVG files conservatively, keeping every pixel the same
     #[command(after_help = "Examples:
-  diagctl optimize diagram.svg")]
+  diagctl optimize diagram.svg
+  diagctl optimize --write docs/diagrams/*.svg
+  diagctl optimize --json docs/diagrams/*.svg")]
     Optimize {
+        /// Rewrite each file in place when it changes and its pixels stay the same
+        #[arg(long)]
+        write: bool,
         /// Print one JSON object on stdout instead of text
         #[arg(long)]
         json: bool,
-        file: PathBuf,
+        #[arg(required = true, value_name = "FILE")]
+        files: Vec<PathBuf>,
     },
     /// (not yet implemented) Re-render and byte-diff freshness check
     #[command(after_help = "Examples:

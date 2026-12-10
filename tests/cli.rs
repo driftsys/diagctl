@@ -326,15 +326,6 @@ fn check_unreadable_file_is_reported_and_others_still_checked() {
 }
 
 #[test]
-fn stub_optimize_exits_2() {
-    diagctl()
-        .args(["optimize", "tests/fixtures/in-band.svg"])
-        .assert()
-        .code(2)
-        .stderr(contains("not yet implemented"));
-}
-
-#[test]
 fn ascii_subcommand_is_absent() {
     diagctl()
         .args(["ascii", "tests/fixtures/in-band.svg"])
@@ -668,34 +659,30 @@ fn check_json_lists_results_of_every_file() {
 }
 
 #[test]
-fn stubs_json_report_not_implemented() {
-    for command in ["optimize", "freshness"] {
-        let assert = diagctl()
-            .args([command, "--json", "tests/fixtures/in-band.svg"])
-            .assert()
-            .code(2)
-            .stderr(contains(format!("diagctl: {command}: not yet implemented")));
-        let v: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(v["schema"], format!("diagctl/{command}/v1"));
-        assert_eq!(v["results"], serde_json::json!([]));
-        assert_eq!(v["summary"], serde_json::json!({}));
-        let errors = v["errors"].as_array().unwrap();
-        assert_eq!(errors.len(), 1, "{v}");
-        assert_eq!(errors[0]["code"], "not_implemented");
-        assert!(errors[0].get("file").is_none(), "{v}");
-    }
+fn freshness_stub_json_reports_not_implemented() {
+    let assert = diagctl()
+        .args(["freshness", "--json", "tests/fixtures/in-band.svg"])
+        .assert()
+        .code(2)
+        .stderr(contains("diagctl: freshness: not yet implemented"));
+    let v: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(v["schema"], "diagctl/freshness/v1");
+    assert_eq!(v["results"], serde_json::json!([]));
+    assert_eq!(v["summary"], serde_json::json!({}));
+    let errors = v["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{v}");
+    assert_eq!(errors[0]["code"], "not_implemented");
+    assert!(errors[0].get("file").is_none(), "{v}");
 }
 
 #[test]
-fn stubs_text_mode_print_nothing_on_stdout() {
-    for command in ["optimize", "freshness"] {
-        diagctl()
-            .args([command, "tests/fixtures/in-band.svg"])
-            .assert()
-            .code(2)
-            .stdout("")
-            .stderr(contains(format!("diagctl: {command}: not yet implemented")));
-    }
+fn freshness_stub_text_mode_prints_nothing_on_stdout() {
+    diagctl()
+        .args(["freshness", "tests/fixtures/in-band.svg"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(contains("diagctl: freshness: not yet implemented"));
 }
 
 /// The check ids of text output, in order (header lines skipped).
