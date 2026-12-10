@@ -2,7 +2,7 @@
 
 As-built description of the conservative optimizer and its pixel-parity gate.
 The decisions that bind it are in
-[AD-0001](../decisions/0001-optimize-report-write-and-parity.md).
+[the decision record](../decisions/2026-12-10-optimize-report-write-and-parity.md).
 
 ## Components
 

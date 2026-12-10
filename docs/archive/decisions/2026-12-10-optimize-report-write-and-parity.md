@@ -1,4 +1,4 @@
-# AD-0001: `optimize` reports by default, writes with `--write`, and gates on exact pixel parity
+# Decision: `optimize` reports by default, writes with `--write`, and gates on exact pixel parity
 
 ## Context
 
@@ -46,7 +46,7 @@ Parity tolerance:
   never written.
 - The transform only deletes byte ranges of the source and never rewrites what
   it keeps. The list of deletions and the guards that turn them off are in
-  [design/optimize.md](../design/optimize.md).
+  [the design](../specs/2026-12-10-diagctl-optimize-design.md).
 
 ## Consequences
 

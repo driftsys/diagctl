@@ -3,7 +3,7 @@
 //! The pass only deletes byte ranges of the source; it never rewrites what it
 //! keeps. The kept bytes (attribute values and quotes, text, CDATA, entity
 //! references, path data, ids, styles) are copied as they are. The deletions,
-//! numbered as in docs/design/optimize.md:
+//! numbered as in docs/archive/specs/2026-12-10-diagctl-optimize-design.md:
 //!
 //! 1. the XML declaration when it names no encoding or UTF-8, and a byte order
 //!    mark;

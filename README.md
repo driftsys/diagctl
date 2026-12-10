@@ -71,8 +71,10 @@ One standalone binary (zero runtime dependencies) with these subcommands:
   `--write` nothing is written; with `--write` a file is rewritten in place only
   when it changes and parity holds. Exit `0` parity holds (also when files would
   change) · `1` parity failed for ≥1 file · `2` a file could not be read, parsed
-  or written. Design: [docs/design/optimize.md](docs/design/optimize.md);
-  decision: [AD-0001](docs/decisions/0001-optimize-report-write-and-parity.md).
+  or written. Design:
+  [docs/archive/specs/2026-12-10-diagctl-optimize-design.md](docs/archive/specs/2026-12-10-diagctl-optimize-design.md);
+  decision:
+  [docs/archive/decisions/2026-12-10-optimize-report-write-and-parity.md](docs/archive/decisions/2026-12-10-optimize-report-write-and-parity.md).
 - **`freshness`** — re-render → optimize → byte-diff _(not yet implemented;
   exit 2)_.
 

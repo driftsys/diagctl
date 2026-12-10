@@ -57,8 +57,8 @@ fn sizes(before: usize, after: usize) -> String {
 /// and parity holds. A file that cannot be read, parsed or written is
 /// reported as an error and the other files are still processed. Exit code:
 /// 2 if any error, otherwise 1 if parity failed for any file, otherwise 0. A
-/// file that would change without `write` is not a failure (docs/decisions
-/// AD-0001).
+/// file that would change without `write` is not a failure
+/// (docs/archive/decisions/2026-12-10-optimize-report-write-and-parity.md).
 pub fn run(files: &[PathBuf], write: bool, json: bool) -> anyhow::Result<i32> {
     let mut reports = Vec::new();
     let mut errors = Vec::new();
