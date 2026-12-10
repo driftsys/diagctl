@@ -8,8 +8,9 @@ quality gate — the Phase-2 tooling for the
 
 > **Status:** `check` runs a deterministic gate of 11 checks (`html`) or 12
 > checks (`markdown`) across Layers 0–2 (no vision, near-zero cost). `optimize`
-> runs a conservative, pixel-checked pass; `freshness` is stubbed. Full design,
-> scope, and acceptance criteria live in
+> runs a conservative, pixel-checked pass; `pair` checks that each SVG has one
+> committed source; `freshness` is stubbed. Full design, scope, and acceptance
+> criteria live in
 > **[metapowers#14](https://github.com/driftsys/metapowers/issues/14)**;
 > remaining checks are tracked in
 > **[#2](https://github.com/driftsys/diagctl/issues/2)**.
@@ -75,6 +76,28 @@ One standalone binary (zero runtime dependencies) with these subcommands:
   [docs/archive/specs/2026-12-10-diagctl-optimize-design.md](docs/archive/specs/2026-12-10-diagctl-optimize-design.md);
   decision:
   [docs/archive/decisions/2026-12-10-optimize-report-write-and-parity.md](docs/archive/decisions/2026-12-10-optimize-report-write-and-parity.md).
+- **`pair`** — the source+SVG pair, a repository check outside the SVG checks.
+  `diagctl pair PATH...` runs two Layer-0 checks on each SVG file, and on each
+  SVG file found under a directory argument:
+
+  | Check              | Layer | What it flags                                                                                        |
+  | ------------------ | ----- | ---------------------------------------------------------------------------------------------------- |
+  | `pair-naming`      | 0     | `name.svg` without exactly one source next to it: `name.d2`, `name.drawio` or `name.puml`            |
+  | `source-committed` | 0     | a source that git does not track (untracked or ignored; a staged source counts), or no source at all |
+
+  An SVG with no source fails both checks; one with two sources fails
+  `pair-naming`. Source names must match exactly, also on a case-insensitive
+  filesystem. A directory is walked for `*.svg` files (lowercase extension) in
+  path order, without entering hidden directories (such as `.git`),
+  `node_modules`, `target` or symbolic links to directories. Output is as for
+  `check`: a header per file when there is more than one argument or a
+  directory, `PASS`/`FAIL` lines and the `N checks: P passed, F failed` summary.
+  Git is run as the `git` command, which must be on `PATH`. Exit `0` clean · `1`
+  ≥1 check failed · `2` a path cannot be read, a file is not `.svg`, a file is
+  outside a git work tree, or git cannot be run. Decision:
+  [docs/archive/decisions/2026-12-10-pair-command-and-rules.md](docs/archive/decisions/2026-12-10-pair-command-and-rules.md);
+  design:
+  [docs/archive/specs/2026-12-10-diagctl-pair-design.md](docs/archive/specs/2026-12-10-diagctl-pair-design.md).
 - **`freshness`** — re-render → optimize → byte-diff _(not yet implemented;
   exit 2)_.
 
@@ -102,14 +125,16 @@ also when there are errors (the envelope of tblctl
 - `results`: for `check`, one object per check per file, in the order of the
   text output. `status` is `pass` or `fail`. For `optimize`, one object per
   file, `{file, status, changed, written, bytes_before, bytes_after, detail}`.
-- `summary`: for `check`, `{checks, pass, fail}`; for `optimize`,
+  For `pair`, as for `check`, with `check` `pair-naming` or `source-committed`.
+- `summary`: for `check` and `pair`, `{checks, pass, fail}`; for `optimize`,
   `{files, pass, fail, changed, written}`. `freshness` gives empty `results` and
   `summary`.
 - `errors`: one object per operational error, with a stable `code`, a `message`
   and, when the error is about one file, `file`. The codes are `read_failed`
   (including a file that is not UTF-8 text), `parse_failed`, `write_failed`
-  (`optimize --write`) and `not_implemented` (`freshness`). Each error is also
-  printed on stderr as `diagctl: <message>`.
+  (`optimize --write`), `not_svg`, `not_a_repository`, `git_failed` and
+  `git_not_found` (`pair`; the last has no `file`) and `not_implemented`
+  (`freshness`). Each error is also printed on stderr as `diagctl: <message>`.
 - The exit codes are the same as in text mode. Argument errors (an unknown flag,
   a missing `FILE` argument) are printed by the argument parser as text, with
   exit 2 and no JSON.
@@ -124,8 +149,6 @@ gate.
   canvas variant (`label-overflow`) now ships, using an embedded metrics font
   for deterministic geometry; container-fit is deferred pending trusted per-node
   font metrics.
-- **source+SVG pair naming + freshness** — a repo/filesystem concern, distinct
-  from the single-SVG checks.
 - **`freshness`** subcommand body.
 
 ## Install
@@ -186,6 +209,7 @@ just                   # list recipes
 just build             # full local gate (toolchain, prim, fmt, compile, test, clippy, shellcheck, install test)
 just verify            # commit-message lint + full gate, before opening a PR
 cargo run -- check path/to/*.svg         # exit 0 pass / 1 fail / 2 error
+cargo run -- pair docs/                  # source+SVG pairs, same exit codes
 ```
 
 `check` runs eleven checks from the table above for `html` and twelve for
