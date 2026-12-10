@@ -62,6 +62,7 @@ pub fn optimize(src: &str) -> Result<String, roxmltree::Error> {
     let pass = Pass {
         src,
         structural: structural_css(&doc),
+        kept_editor_ns: editor_ns_in_foreign_content(&doc),
     };
     let mut deletions = Vec::new();
     let mut cursor = 0;
@@ -103,6 +104,9 @@ struct Pass<'a> {
     /// CSS may match on structure: no element, attribute or whitespace
     /// deletions.
     structural: bool,
+    /// Editor namespaces still used inside foreign content, which is kept:
+    /// their `xmlns:` declarations must stay.
+    kept_editor_ns: Vec<String>,
 }
 
 impl Pass<'_> {
@@ -236,7 +240,7 @@ impl Pass<'_> {
         let name = &self.src[attr.name.clone()];
         let value = &self.src[attr.value.clone()];
         if name == "xmlns" || name.starts_with("xmlns:") {
-            return is_editor_ns(Some(value));
+            return is_editor_ns(Some(value)) && !self.kept_editor_ns.iter().any(|ns| ns == value);
         }
         match name.split_once(':') {
             Some((prefix, _)) => is_editor_ns(node.lookup_namespace_uri(Some(prefix))),
@@ -251,6 +255,31 @@ impl Pass<'_> {
 fn is_kept_comment(node: roxmltree::Node) -> bool {
     node.text()
         .is_some_and(|t| t.starts_with('!') || t.starts_with("SRC=["))
+}
+
+/// Editor namespaces used by an element or attribute inside foreign content
+/// (`<foreignObject>` or an element outside the SVG and editor namespaces),
+/// which the pass keeps as it is.
+fn editor_ns_in_foreign_content(doc: &roxmltree::Document) -> Vec<String> {
+    let mut used = Vec::new();
+    for node in doc.descendants().filter(|n| n.is_element()) {
+        // `ancestors` starts with the node itself.
+        let foreign = node.ancestors().filter(|a| a.is_element()).any(|a| {
+            let ns = a.tag_name().namespace();
+            a.tag_name().name() == "foreignObject" || (ns != Some(SVG_NS) && !is_editor_ns(ns))
+        });
+        if !foreign {
+            continue;
+        }
+        let names = std::iter::once(node.tag_name().namespace())
+            .chain(node.attributes().map(|a| a.namespace()));
+        for ns in names.flatten() {
+            if is_editor_ns(Some(ns)) && !used.iter().any(|u: &String| u == ns) {
+                used.push(ns.to_string());
+            }
+        }
+    }
+    used
 }
 
 fn is_editor_ns(ns: Option<&str>) -> bool {
@@ -410,8 +439,8 @@ fn structural_css(doc: &roxmltree::Document) -> bool {
 
 /// True when `css`, outside comments, strings and `url(...)`, contains a
 /// structural pseudo-class, a functional pseudo-class that can hold one, a
-/// sibling combinator or an attribute selector. A false positive only turns
-/// deletions off.
+/// sibling combinator, an attribute selector or an `@import`. A false
+/// positive only turns deletions off.
 fn structural_selectors(css: &str) -> bool {
     const MARKERS: [&str; 10] = [
         ":empty", ":nth-", ":first-", ":last-", ":only-", ":not(", ":has(", ":is(", ":where(",
@@ -446,7 +475,11 @@ fn structural_selectors(css: &str) -> bool {
             bare.push(c);
         }
     }
-    bare.contains(['+', '~', '[']) || MARKERS.iter().any(|m| bare.contains(m))
+    // `@import` loads a style sheet that cannot be read, like an
+    // `xml-stylesheet` instruction.
+    bare.contains(['+', '~', '['])
+        || bare.contains("@import")
+        || MARKERS.iter().any(|m| bare.contains(m))
 }
 
 /// Copies `src` without the byte ranges in `deletions`, which may overlap.
@@ -657,6 +690,23 @@ mod tests {
         ] {
             assert!(structural_selectors(css), "{css}");
         }
+    }
+
+    #[test]
+    fn keeps_editor_declaration_used_by_foreign_content() {
+        let src = r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 10 10" inkscape:version="1.3"><foreignObject width="5" height="5" inkscape:label="fo"><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject></svg>"#;
+        let out = opt(src);
+        assert_eq!(
+            out,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" viewBox=\"0 0 10 10\"><foreignObject width=\"5\" height=\"5\" inkscape:label=\"fo\"><div xmlns=\"http://www.w3.org/1999/xhtml\">x</div></foreignObject></svg>\n"
+        );
+        assert!(roxmltree::Document::parse(&out).is_ok());
+    }
+
+    #[test]
+    fn css_import_keeps_elements_attributes_and_whitespace() {
+        let src = format!("{SVG}<style>@import url(a.css);</style><g></g></svg>");
+        assert_eq!(opt(&src), format!("{src}\n"));
     }
 
     #[test]

@@ -33,7 +33,8 @@ Deleted:
    (`<!--SRC=[...]-->`).
 4. `<metadata>` elements.
 5. Elements and attributes in the Inkscape and Sodipodi namespaces, and the
-   `xmlns:` declarations of those two namespaces.
+   `xmlns:` declarations of those two namespaces, except a declaration still
+   used inside foreign content, which is kept.
 6. `<g>` and `<defs>` elements with no attributes and nothing left inside after
    the other deletions (checked bottom-up, so nested empty groups go too). The
    root element is never deleted.
@@ -67,9 +68,10 @@ values.
   comments, strings and `url(...)`, a structural pseudo-class (`:empty`,
   `:nth-`, `:first-`, `:last-`, `:only-`, `:root`), a functional pseudo-class
   that can hold one (`:not(`, `:has(`, `:is(`, `:where(`), a sibling combinator
-  (`+`, `~`) or an attribute selector (`[`), or when the document has an
-  `xml-stylesheet` instruction, deletions 4 to 7 are off. Only the prolog,
-  comments and the outer whitespace are deleted.
+  (`+`, `~`), an attribute selector (`[`) or an `@import` (a style sheet that
+  cannot be read), or when the document has an `xml-stylesheet` instruction,
+  deletions 4 to 7 are off. Only the prolog, comments and the outer whitespace
+  are deleted.
 
 The output is deterministic, and a second pass returns its input unchanged: each
 deletion removes everything it matches in one pass, and what is kept by a guard
