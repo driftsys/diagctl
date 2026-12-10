@@ -7,9 +7,9 @@ quality gate — the Phase-2 tooling for the
 [metapowers](https://github.com/driftsys/metapowers) diagramming skill family.
 
 > **Status:** `check` runs a deterministic gate of 11 checks (`html`) or 12
-> checks (`markdown`) across Layers 0–2 (no vision, near-zero cost).
-> `optimize`/`freshness` are stubbed. Full design, scope, and acceptance
-> criteria live in
+> checks (`markdown`) across Layers 0–2 (no vision, near-zero cost). `optimize`
+> runs a conservative, pixel-checked pass; `freshness` is stubbed. Full design,
+> scope, and acceptance criteria live in
 > **[metapowers#14](https://github.com/driftsys/metapowers/issues/14)**;
 > remaining checks are tracked in
 > **[#2](https://github.com/driftsys/diagctl/issues/2)**.
@@ -56,7 +56,23 @@ One standalone binary (zero runtime dependencies) with these subcommands:
   vision, near-zero cost. `label-overflow` additionally shapes text with an
   embedded metrics font so text geometry is deterministic across platforms.
 
-- **`optimize`** — conservative SVGO-style pass _(not yet implemented; exit 2)_.
+- **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
+  `diagctl optimize FILE... [--write]` deletes only what no renderer reads and
+  copies everything else byte for byte: the XML declaration (UTF-8 only), the
+  DOCTYPE (without internal subset), comments (not legal `<!--! -->` or PlantUML
+  `<!--SRC=[...]-->` ones), `<metadata>`, Inkscape/Sodipodi elements and
+  attributes, empty attribute-less `<g>`/`<defs>`, and whitespace between tags
+  outside text. `viewBox`, `<title>`, `<desc>`, ids, styles, path data, numbers
+  and text are never touched, and a second run changes nothing. Both forms are
+  rendered with resvg at 1× and 2× and must be pixel-identical (exact, no
+  tolerance). Each file prints `PASS` or `FAIL` with its size before and after;
+  the output ends with `N files: P passed, F failed, C would
+  change`. Without
+  `--write` nothing is written; with `--write` a file is rewritten in place only
+  when it changes and parity holds. Exit `0` parity holds (also when files would
+  change) · `1` parity failed for ≥1 file · `2` a file could not be read, parsed
+  or written. Design: [docs/design/optimize.md](docs/design/optimize.md);
+  decision: [AD-0001](docs/decisions/0001-optimize-report-write-and-parity.md).
 - **`freshness`** — re-render → optimize → byte-diff _(not yet implemented;
   exit 2)_.
 
@@ -82,14 +98,16 @@ also when there are errors (the envelope of tblctl
 ```
 
 - `results`: for `check`, one object per check per file, in the order of the
-  text output. `status` is `pass` or `fail`.
-- `summary`: for `check`, `{checks, pass, fail}`. `optimize` and `freshness`
-  give empty `results` and `summary`.
+  text output. `status` is `pass` or `fail`. For `optimize`, one object per
+  file, `{file, status, changed, written, bytes_before, bytes_after, detail}`.
+- `summary`: for `check`, `{checks, pass, fail}`; for `optimize`,
+  `{files, pass, fail, changed, written}`. `freshness` gives empty `results` and
+  `summary`.
 - `errors`: one object per operational error, with a stable `code`, a `message`
   and, when the error is about one file, `file`. The codes are `read_failed`
-  (including a file that is not UTF-8 text), `parse_failed` and
-  `not_implemented`. Each error is also printed on stderr as
-  `diagctl: <message>`.
+  (including a file that is not UTF-8 text), `parse_failed`, `write_failed`
+  (`optimize --write`) and `not_implemented` (`freshness`). Each error is also
+  printed on stderr as `diagctl: <message>`.
 - The exit codes are the same as in text mode. Argument errors (an unknown flag,
   a missing `FILE` argument) are printed by the argument parser as text, with
   exit 2 and no JSON.
@@ -106,7 +124,7 @@ gate.
   font metrics.
 - **source+SVG pair naming + freshness** — a repo/filesystem concern, distinct
   from the single-SVG checks.
-- **`optimize` / `freshness`** subcommand bodies.
+- **`freshness`** subcommand body.
 
 ## Install
 
@@ -148,11 +166,12 @@ calls geometry can't score) is tracked separately in
 ## Stack
 
 **Rust.** The deciding fork (metapowers#14) was `optimize` (SVGO) — JS-native,
-no proven Rust port — and it is deferred to a stub, neutralising Rust's only
-weakness. Everything load-bearing favours Rust: the Layer-2 geometry checks
-build on `usvg`/`resvg` (resolved geometry + transforms) with hand-rolled
-bezier/segment math (no heavy geometry dep), and a static binary is ~2–8 MB vs
-`deno compile`'s ~80–100 MB.
+no proven Rust port. diagctl does not port SVGO: it runs a small, conservative
+set of deletions and proves each result with a resvg pixel diff, which
+neutralises Rust's only weakness. Everything load-bearing favours Rust: the
+Layer-2 geometry checks build on `usvg`/`resvg` (resolved geometry + transforms)
+with hand-rolled bezier/segment math (no heavy geometry dep), and a static
+binary is ~2–8 MB vs `deno compile`'s ~80–100 MB.
 
 ## Build, test, run
 
@@ -168,8 +187,7 @@ cargo run -- check path/to/*.svg         # exit 0 pass / 1 fail / 2 error
 ```
 
 `check` runs eleven checks from the table above for `html` and twelve for
-`markdown`. `optimize` and `freshness` are stubbed (exit 2) pending later
-milestones.
+`markdown`. `freshness` is stubbed (exit 2) pending a later milestone.
 
 ## License
 
