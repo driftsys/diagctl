@@ -4,7 +4,9 @@ mod color;
 mod commands;
 mod contract;
 mod geom;
+mod optimize;
 mod output;
+mod parity;
 mod svg;
 
 use clap::Parser;
@@ -19,7 +21,7 @@ fn main() {
             strict,
             files,
         } => commands::check::run(&files, target, json, strict),
-        Command::Optimize { json, file } => commands::optimize::run(&file, json),
+        Command::Optimize { write, json, files } => commands::optimize::run(&files, write, json),
         Command::Freshness { json, file } => commands::freshness::run(&file, json),
     };
     match result {
