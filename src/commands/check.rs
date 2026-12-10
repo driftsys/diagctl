@@ -16,17 +16,6 @@ struct Report {
     detail: String,
 }
 
-/// The last line of text output: "N checks: P passed, F failed", with
-/// "1 check" in the singular.
-fn summary_line(total: usize, failed: usize) -> String {
-    let checks = if total == 1 {
-        "1 check".to_string()
-    } else {
-        format!("{total} checks")
-    };
-    format!("{checks}: {} passed, {failed} failed\n", total - failed)
-}
-
 /// Checks each file in order. A file that cannot be read or parsed as SVG is
 /// reported as an error and the other files are still checked. Exit code: 2
 /// if any file could not be read or parsed, otherwise 1 if any check failed,
@@ -74,7 +63,7 @@ pub fn run(files: &[PathBuf], target: Target, json: bool, _strict: bool) -> anyh
     // No summary line when every file failed to load: "0 checks" would read
     // as a clean result.
     if errors.len() < files.len() {
-        text.push_str(&summary_line(reports.len(), failed));
+        text.push_str(&output::checks_summary_line(reports.len(), failed));
     }
     let summary = json!({
         "checks": reports.len(),
@@ -90,17 +79,4 @@ pub fn run(files: &[PathBuf], target: Target, json: bool, _strict: bool) -> anyh
         &text,
         failed > 0,
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::summary_line;
-
-    #[test]
-    fn summary_line_uses_singular_for_one_check() {
-        assert_eq!(summary_line(1, 0), "1 check: 1 passed, 0 failed\n");
-        assert_eq!(summary_line(1, 1), "1 check: 0 passed, 1 failed\n");
-        assert_eq!(summary_line(0, 0), "0 checks: 0 passed, 0 failed\n");
-        assert_eq!(summary_line(22, 2), "22 checks: 20 passed, 2 failed\n");
-    }
 }
