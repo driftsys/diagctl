@@ -34,6 +34,7 @@ fn help_lists_all_subcommands() {
         .success()
         .stdout(contains("check"))
         .stdout(contains("optimize"))
+        .stdout(contains("pair"))
         .stdout(contains("freshness"));
 }
 
