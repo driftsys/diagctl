@@ -6,6 +6,7 @@ mod contract;
 mod geom;
 mod optimize;
 mod output;
+mod pair;
 mod parity;
 mod svg;
 
@@ -22,6 +23,7 @@ fn main() {
             files,
         } => commands::check::run(&files, target, json, strict),
         Command::Optimize { write, json, files } => commands::optimize::run(&files, write, json),
+        Command::Pair { json, paths } => commands::pair::run(&paths, json),
         Command::Freshness { json, file } => commands::freshness::run(&file, json),
     };
     match result {

@@ -11,6 +11,7 @@ use std::path::PathBuf;
   diagctl check --target markdown docs/diagrams/*.svg
   diagctl check --json docs/diagrams/*.svg
   diagctl optimize --write docs/diagrams/*.svg
+  diagctl pair docs/diagrams
 
 Documentation: https://github.com/driftsys/diagctl#readme"
 )]
@@ -54,6 +55,22 @@ pub enum Command {
         json: bool,
         #[arg(required = true, value_name = "FILE")]
         files: Vec<PathBuf>,
+    },
+    /// Check that each SVG has exactly one source next to it, tracked by git
+    #[command(after_help = "Examples:
+  diagctl pair diagram.svg
+  diagctl pair docs/diagrams
+  diagctl pair --json docs
+
+A directory is walked for *.svg files, in sorted order, without entering
+hidden directories, node_modules or target. The source of name.svg is
+name.d2, name.drawio or name.puml in the same directory.")]
+    Pair {
+        /// Print one JSON object on stdout instead of text
+        #[arg(long)]
+        json: bool,
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
     },
     /// (not yet implemented) Re-render and byte-diff freshness check
     #[command(after_help = "Examples:

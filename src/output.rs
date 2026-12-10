@@ -26,6 +26,17 @@ pub fn paint(word: &str, style: Style) -> String {
     format!("{style}{word}{style:#}")
 }
 
+/// The last line of `check` and `pair` text output: "N checks: P passed, F
+/// failed", with "1 check" in the singular.
+pub fn checks_summary_line(total: usize, failed: usize) -> String {
+    let checks = if total == 1 {
+        "1 check".to_string()
+    } else {
+        format!("{total} checks")
+    };
+    format!("{checks}: {} passed, {failed} failed\n", total - failed)
+}
+
 /// Writes the output of `command` and returns the exit code: 2 if there is
 /// any error or if writing stdout fails (other than a closed pipe), otherwise
 /// 1 if `failed`, otherwise 0.
@@ -75,5 +86,21 @@ pub fn finish(
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checks_summary_line;
+
+    #[test]
+    fn checks_summary_line_uses_singular_for_one_check() {
+        assert_eq!(checks_summary_line(1, 0), "1 check: 1 passed, 0 failed\n");
+        assert_eq!(checks_summary_line(1, 1), "1 check: 0 passed, 1 failed\n");
+        assert_eq!(checks_summary_line(0, 0), "0 checks: 0 passed, 0 failed\n");
+        assert_eq!(
+            checks_summary_line(22, 2),
+            "22 checks: 20 passed, 2 failed\n"
+        );
     }
 }
