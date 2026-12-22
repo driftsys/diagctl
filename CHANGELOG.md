@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.2.0] (2026-12-22)
+
+### Documentation
+
+- **docs:** correct the CI and release statements ([#43]) ([849a780])
+- **docs:** archive the display contract and output decisions ([#42])
+  ([669ee61])
+- **repo:** fix just build steps and install tag example ([#32]) ([6e0baf7])
+
+### Bug Fixes
+
+- **check:** accept an opaque white root CSS background ([#38]) ([ef7be86])
+
+### Features
+
+- **cli:** add the pair command for source+SVG pairs ([#45]) ([1e59e8c]), closes
+  [#17]
+- **optimize:** add a conservative optimizer with pixel parity ([#44])
+  ([36492f8]), closes [#15]
+- **cli:** add colour, a summary line, help examples and --strict ([#41])
+  ([6fd58fc])
+- **cli:** add a --json envelope to every command ([#40]) ([7af0600])
+- **check:** accept one or more files ([#39]) ([c24c6f5])
+- **check:** add the opaque-background check for --target markdown ([#37])
+  ([6a6cc0a]), closes [#21]
+- **check:** check the displayed font size for --target markdown ([#36])
+  ([0d747a5]), closes [#20]
+- **check:** add the dimensions check for --target markdown ([#35]) ([b383884]),
+  closes [#19]
+- **check:** add the --target html|markdown option ([#34]) ([df50094]), refs
+  [#14]
+- **cli:** add display contract and report its version ([#31]) ([a0a6a86]), refs
+  [#22]
+
+### Refactoring
+
+- **cli:** remove the ascii stub subcommand ([#33]) ([4aaa52b])
+
+[0.2.0]: https://github.com/driftsys/diagctl/compare/v0.1.0...v0.2.0
+[849a780]: https://github.com/driftsys/diagctl/commit/849a780
+[#43]: https://github.com/driftsys/diagctl/issues/43
+[669ee61]: https://github.com/driftsys/diagctl/commit/669ee61
+[#42]: https://github.com/driftsys/diagctl/issues/42
+[6e0baf7]: https://github.com/driftsys/diagctl/commit/6e0baf7
+[#32]: https://github.com/driftsys/diagctl/issues/32
+[ef7be86]: https://github.com/driftsys/diagctl/commit/ef7be86
+[#38]: https://github.com/driftsys/diagctl/issues/38
+[1e59e8c]: https://github.com/driftsys/diagctl/commit/1e59e8c
+[#45]: https://github.com/driftsys/diagctl/issues/45
+[#17]: https://github.com/driftsys/diagctl/issues/17
+[36492f8]: https://github.com/driftsys/diagctl/commit/36492f8
+[#44]: https://github.com/driftsys/diagctl/issues/44
+[#15]: https://github.com/driftsys/diagctl/issues/15
+[6fd58fc]: https://github.com/driftsys/diagctl/commit/6fd58fc
+[#41]: https://github.com/driftsys/diagctl/issues/41
+[7af0600]: https://github.com/driftsys/diagctl/commit/7af0600
+[#40]: https://github.com/driftsys/diagctl/issues/40
+[c24c6f5]: https://github.com/driftsys/diagctl/commit/c24c6f5
+[#39]: https://github.com/driftsys/diagctl/issues/39
+[6a6cc0a]: https://github.com/driftsys/diagctl/commit/6a6cc0a
+[#37]: https://github.com/driftsys/diagctl/issues/37
+[#21]: https://github.com/driftsys/diagctl/issues/21
+[0d747a5]: https://github.com/driftsys/diagctl/commit/0d747a5
+[#36]: https://github.com/driftsys/diagctl/issues/36
+[#20]: https://github.com/driftsys/diagctl/issues/20
+[b383884]: https://github.com/driftsys/diagctl/commit/b383884
+[#35]: https://github.com/driftsys/diagctl/issues/35
+[#19]: https://github.com/driftsys/diagctl/issues/19
+[df50094]: https://github.com/driftsys/diagctl/commit/df50094
+[#34]: https://github.com/driftsys/diagctl/issues/34
+[#14]: https://github.com/driftsys/diagctl/issues/14
+[a0a6a86]: https://github.com/driftsys/diagctl/commit/a0a6a86
+[#31]: https://github.com/driftsys/diagctl/issues/31
+[#22]: https://github.com/driftsys/diagctl/issues/22
+[4aaa52b]: https://github.com/driftsys/diagctl/commit/4aaa52b
+[#33]: https://github.com/driftsys/diagctl/issues/33
+
 ## 0.1.0 (2026-11-11)
 
 ### Features
