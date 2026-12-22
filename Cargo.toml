@@ -1,6 +1,6 @@
 [package]
 name = "diagctl"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Hermetic CLI that automates the tech-diagramming quality gate"
 license = "MIT"
