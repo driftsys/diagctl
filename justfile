@@ -89,11 +89,12 @@ verify: lint-commits build
 # main accepts pull requests only, so a release has two steps: `just release`,
 # then, after the pull request of the new branch is merged, `just release-tag`.
 # If a feature or a fix is merged before the release, delete the branch and run
-# `just release` again, so that the changelog lists it.
+# `just release` again, so that the changelog lists it. If the release is merged
+# already, revert it through a pull request first.
 #
 # Pass git-std options, e.g. `just release --release-as 0.3.0`. For a preview,
 # run `git std bump --dry-run`. Requires a clean main equal to origin/main whose
-# `ci` run passed.
+# `ci` run passed, and the tag of the current version.
 #
 # Make the release commit (version, changelog) on a new branch release/v<version>.
 release *ARGS: toolchain-check
@@ -101,11 +102,13 @@ release *ARGS: toolchain-check
     set -euo pipefail
     [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "release: check out main first" >&2; exit 1; }
     [ -z "$(git status --porcelain)" ] || { echo "release: the working tree is not clean" >&2; exit 1; }
-    git fetch origin main --quiet
+    git fetch origin main --tags --quiet
     [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "release: main is not equal to origin/main" >&2; exit 1; }
     ci="$(gh run list --workflow ci --commit "$(git rev-parse HEAD)" \
         --json status,conclusion --jq '.[0] | if . == null then "no run" elif .status != "completed" then .status else .conclusion end')"
     [ "$ci" = success ] || { echo "release: ci has not passed on HEAD ($ci)" >&2; exit 1; }
+    current="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+    [ -n "$(git ls-remote origin "refs/tags/$current")" ] || { echo "release: origin has no tag $current; run 'just release-tag' first" >&2; exit 1; }
     git switch --quiet --create release/next
     # The tree was clean, so this discards only what the steps below wrote.
     trap 'git switch --quiet --force main; git branch --quiet -D release/next' EXIT
@@ -136,11 +139,11 @@ release-tag:
     [ "$version" = "$newest" ] || fail "Cargo.toml has $version but the newest heading of CHANGELOG.md is $newest"
     tag="v$version"
     [ -z "$(git ls-remote origin "refs/tags/$tag")" ] || fail "origin has $tag"
-    previous="$(git describe --tags --abbrev=0 --match 'v*' "$commit^")"
+    previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$commit^")"
     while read -r hash subject; do
-        case "$subject" in feat[:\(!]*|fix[:\(!]*|perf[:\(!]*) ;; *) continue ;; esac
-        grep -qF "$hash" <<<"$changelog" || fail "CHANGELOG.md does not list $hash $subject"
-    done < <(git log --abbrev=7 --format='%h %s' "$previous..$commit^")
+        case "$subject" in feat[:\(!]*|fix[:\(!]*|perf[:\(!]*|*!:*) ;; *) continue ;; esac
+        grep -qF "$hash" <<<"$changelog" || fail "CHANGELOG.md does not list $hash $subject; revert the release commit, then run 'just release' again"
+    done < <(git log --abbrev=7 --format='%h %s' "$previous..$commit")
     git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null || git tag --annotate "$tag" --message "$version" "$commit"
     [ "$(git rev-parse "$tag^{commit}")" = "$commit" ] || fail "the local tag $tag is not on the release commit"
     git push origin "refs/tags/$tag"

@@ -74,9 +74,9 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   path data, numbers and text are never touched, and a second run changes
   nothing. Both forms are rendered with resvg at 1× and 2× and must be
   pixel-identical (exact, no tolerance); a render larger than 4096 × 4096 pixels
-  in area is scaled down to that area. Each file that can be read prints `PASS`
-  or `FAIL`, with its size before and after when it changes; when at least one
-  file could be processed, the output ends with
+  in area is scaled down to that area. Each file that could be processed prints
+  `PASS` or `FAIL`, with its size before and after when it changes; when there
+  is at least one, the output ends with
   `N files: P passed, F failed, C would change`, or with `W written` in place of
   `C would change` when `--write` is given. Without `--write` nothing is
   written; with it a file is rewritten in place only when it changes and parity
