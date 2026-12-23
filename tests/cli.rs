@@ -1002,3 +1002,15 @@ fn strict_is_only_on_check() {
             .stderr(contains("unexpected argument '--strict'"));
     }
 }
+
+/// The export that the skill recommends passes every check.
+#[test]
+fn drawio_light_theme_export_passes_the_markdown_target() {
+    assert_cmd::Command::cargo_bin("diagctl")
+        .unwrap()
+        .args(["check", "--target", "markdown"])
+        .arg("tests/fixtures/drawio-light-theme.svg")
+        .assert()
+        .code(0)
+        .stdout(contains("PASS  [L1] min-stroke-width  0 stroke(s)"));
+}

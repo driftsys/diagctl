@@ -1,18 +1,61 @@
 use crate::checks::{CheckResult, Status};
 use crate::color;
+use crate::scheme::Scheme;
 use crate::svg::Svg;
 use usvg::{Group, Node, Paint};
 
 pub const MIN_CONTRAST: f32 = 3.0;
 
+/// The page behind an image that has no background, in the dark scheme. This is
+/// the dark page colour of draw.io.
+const DARK_PAGE: (u8, u8, u8) = (0x12, 0x12, 0x12);
+
+/// Compares each stroke with the background, in each colour scheme of the file.
+/// The scheme with the lowest ratio gives the result.
 pub fn check(svg: &Svg) -> CheckResult {
-    let size = svg.tree.size();
+    let (mut low, mut min_ratio) = measure(&svg.tree, svg.scheme);
+    let mut scheme = svg.scheme;
+    if let Some(tree) = &svg.dark_tree {
+        let dark = measure(tree, Scheme::Dark);
+        if dark.1 < min_ratio {
+            (low, min_ratio) = dark;
+            scheme = Scheme::Dark;
+        }
+    }
+    let status = if low == 0 { Status::Pass } else { Status::Fail };
+    let mode = match scheme {
+        Scheme::Dark => " in the dark scheme",
+        Scheme::Light if svg.dark_tree.is_some() => " in the light scheme",
+        Scheme::Light => "",
+    };
+    let detail = if min_ratio.is_finite() {
+        format!(
+            "{low} low-contrast stroke(s); min ratio {min_ratio:.2}{mode} (limit {MIN_CONTRAST})"
+        )
+    } else {
+        "no solid strokes".to_string()
+    };
+    CheckResult {
+        id: "contrast",
+        layer: 1,
+        status,
+        detail,
+    }
+}
+
+/// The number of strokes below the limit, and the lowest ratio.
+fn measure(tree: &usvg::Tree, scheme: Scheme) -> (usize, f32) {
+    let size = tree.size();
     let canvas_area = size.width() * size.height();
-    let bg = background_color(svg.tree.root(), canvas_area).unwrap_or((255, 255, 255));
+    let page = match scheme {
+        Scheme::Light => (255, 255, 255),
+        Scheme::Dark => DARK_PAGE,
+    };
+    let bg = background_color(tree.root(), canvas_area).unwrap_or(page);
     let bg_lum = color::relative_luminance(bg.0, bg.1, bg.2);
 
     let mut strokes = Vec::new();
-    collect_strokes(svg.tree.root(), &mut strokes);
+    collect_strokes(tree.root(), &mut strokes);
 
     let mut low = 0usize;
     let mut min_ratio = f32::INFINITY;
@@ -25,19 +68,7 @@ pub fn check(svg: &Svg) -> CheckResult {
             min_ratio = ratio;
         }
     }
-
-    let status = if low == 0 { Status::Pass } else { Status::Fail };
-    let detail = if min_ratio.is_finite() {
-        format!("{low} low-contrast stroke(s); min ratio {min_ratio:.2} (limit {MIN_CONTRAST})")
-    } else {
-        "no solid strokes".to_string()
-    };
-    CheckResult {
-        id: "contrast",
-        layer: 1,
-        status,
-        detail,
-    }
+    (low, min_ratio)
 }
 
 fn rgb(p: &Paint) -> Option<(u8, u8, u8)> {
@@ -72,7 +103,8 @@ fn background_color(g: &Group, canvas_area: f32) -> Option<(u8, u8, u8)> {
             Node::Path(p) => {
                 let b = p.abs_bounding_box();
                 if b.width() * b.height() >= 0.95 * canvas_area {
-                    if let Some(c) = p.fill().and_then(|f| rgb(f.paint())) {
+                    let fill = p.fill().filter(|f| f.opacity().get() > 0.0);
+                    if let Some(c) = fill.and_then(|f| rgb(f.paint())) {
                         return Some(c);
                     }
                 }
@@ -93,6 +125,90 @@ mod tests {
     fn d2_clean_passes() {
         let svg = load(Path::new("tests/fixtures/d2-clean.svg")).unwrap();
         assert_eq!(check(&svg).status, Status::Pass);
+    }
+
+    fn result(fixture: &str) -> (Status, String) {
+        let r = check(&load(&Path::new("tests/fixtures").join(fixture)).unwrap());
+        (r.status, r.detail)
+    }
+
+    #[test]
+    fn a_transparent_background_is_not_black() {
+        let (status, detail) = result("bg-d2-transparent.svg");
+        assert_eq!(status, Status::Pass);
+        assert!(detail.contains("min ratio 9.92 (limit 3)"), "{detail}");
+    }
+
+    #[test]
+    fn drawio_exports() {
+        for (fixture, status, detail) in [
+            // Dark lines on a white rectangle, light scheme only.
+            (
+                "drawio-light-theme.svg",
+                Status::Pass,
+                "0 low-contrast stroke(s); min ratio 21.00 (limit 3)",
+            ),
+            // The rectangle stays white, but the lines become white in dark mode.
+            (
+                "drawio-adaptive-lines.svg",
+                Status::Fail,
+                "min ratio 1.00 in the dark scheme (limit 3)",
+            ),
+            (
+                "bg-drawio.svg",
+                Status::Fail,
+                "min ratio 1.00 in the dark scheme",
+            ),
+            // No rectangle: the lines change with the page.
+            (
+                "bg-drawio-transparent.svg",
+                Status::Pass,
+                "min ratio 18.73 in the dark scheme",
+            ),
+            (
+                "drawio-grey-lines.svg",
+                Status::Fail,
+                "min ratio 2.85 (limit 3)",
+            ),
+            // The fill is `var(--ge-adaptive-bg, #ffffff)`.
+            (
+                "drawio-default-fill.svg",
+                Status::Pass,
+                "min ratio 21.00 (limit 3)",
+            ),
+        ] {
+            let got = result(fixture);
+            assert_eq!(got.0, status, "{fixture}: {}", got.1);
+            assert!(got.1.contains(detail), "{fixture}: {}", got.1);
+        }
+    }
+
+    /// The count is the one of the scheme that the detail names.
+    #[test]
+    fn the_worst_scheme_is_reported() {
+        let detail = |scheme: &str, a: &str, b: &str| {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: {scheme}"><path d="M0 0H9" style="stroke: {a}"/><path d="M0 9H9" style="stroke: {b}"/></svg>"#
+            );
+            check(&Svg::parse(raw).unwrap()).detail
+        };
+        let (faint, dark_ok) = ("light-dark(#fff, #fff)", "light-dark(#000, #fff)");
+        assert_eq!(
+            detail("light dark", faint, dark_ok),
+            "1 low-contrast stroke(s); min ratio 1.00 in the light scheme (limit 3)"
+        );
+        assert_eq!(
+            detail(
+                "dark",
+                "light-dark(#000, #121212)",
+                "light-dark(#000, #131313)"
+            ),
+            "2 low-contrast stroke(s); min ratio 1.00 in the dark scheme (limit 3)"
+        );
+        assert_eq!(
+            detail("light", faint, dark_ok),
+            "1 low-contrast stroke(s); min ratio 1.00 (limit 3)"
+        );
     }
 
     #[test]

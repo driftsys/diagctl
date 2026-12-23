@@ -20,11 +20,13 @@
 //!   fails this rule. A `<style>` element is not read here, but `usvg` may turn
 //!   a stylesheet `background-color` into a painted rectangle, which the
 //!   rectangle rule then checks.
+//! - A file with colours for the light and the dark scheme must pass in both.
 //! - Text is not seen: `svg::load` has no fonts, so `usvg` drops text. Text
 //!   painted before the rectangle would be hidden by it.
 
 use crate::checks::{CheckResult, Status};
 use crate::contract::BACKGROUND;
+use crate::scheme::Scheme;
 use crate::svg::Svg;
 use usvg::tiny_skia_path::{PathSegment, Point};
 use usvg::{Group, Node, Paint, Path, Rect, Size, Transform};
@@ -39,13 +41,28 @@ pub fn check(svg: &Svg) -> CheckResult {
             format!("opaque {BACKGROUND} root CSS background"),
         )
     } else {
-        evaluate(&svg.tree)
+        evaluate_schemes(svg)
     };
     CheckResult {
         id: "opaque-background",
         layer: 1,
         status,
         detail,
+    }
+}
+
+/// The background must be white in each colour scheme of the file.
+fn evaluate_schemes(svg: &Svg) -> (Status, String) {
+    let first = evaluate(&svg.tree);
+    let (result, scheme) = match &svg.dark_tree {
+        Some(tree) if first.0 == Status::Pass => (evaluate(tree), Scheme::Dark),
+        _ => (first, svg.scheme),
+    };
+    match (result, scheme) {
+        ((Status::Fail, detail), Scheme::Dark) => {
+            (Status::Fail, format!("in the dark scheme, {detail}"))
+        }
+        (result, _) => result,
     }
 }
 
@@ -296,6 +313,30 @@ mod tests {
     use super::*;
     use crate::svg::load;
     use std::path::Path as FsPath;
+
+    #[test]
+    fn the_background_is_white_in_each_scheme() {
+        let result = |fixture: &str| {
+            let r = check(&load(&FsPath::new("tests/fixtures").join(fixture)).unwrap());
+            (r.status, r.detail)
+        };
+        assert_eq!(result("drawio-light-theme.svg").0, Status::Pass);
+        assert_eq!(result("drawio-adaptive-lines.svg").0, Status::Pass);
+        assert_eq!(
+            result("drawio-adaptive-background.svg"),
+            (
+                Status::Fail,
+                "in the dark scheme, background fill is #121212, not #ffffff".to_string()
+            )
+        );
+        let dark = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: dark"><rect width="90" height="90" style="fill: light-dark(#fff, #121212)"/></svg>"#;
+        let r = check(&Svg::parse(dark.to_string()).unwrap());
+        assert!(
+            r.detail.starts_with("in the dark scheme, background fill"),
+            "{}",
+            r.detail
+        );
+    }
 
     fn eval(body: &str) -> (Status, String) {
         let raw = format!(
