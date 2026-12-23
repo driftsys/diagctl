@@ -59,6 +59,82 @@ mod tests {
         assert_eq!(check(&svg).status, Status::Pass);
     }
 
+    /// PlantUML draws an invisible rectangle along each lifeline, which reaches
+    /// 1 px into the participant box below it.
+    #[test]
+    fn plantuml_lifelines_pass() {
+        let svg = load(Path::new("tests/fixtures/plantuml-lifelines.svg")).unwrap();
+        let r = check(&svg);
+        assert_eq!(r.status, Status::Pass);
+        assert_eq!(r.detail, "4 node(s), no overlapping pairs");
+    }
+
+    fn status_of(body: &str) -> Status {
+        let raw = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{body}</svg>"#
+        );
+        check(&Svg::parse(raw).unwrap()).status
+    }
+
+    const BOX: &str = r##"<rect x="10" y="10" width="100" height="60" fill="#eee"/>"##;
+
+    /// The second box overlaps `BOX` by 20 px.
+    #[test]
+    fn only_a_box_that_paints_nothing_is_ignored() {
+        for (paint, status) in [
+            (r##"fill="#eee""##, Status::Fail),
+            (r##"fill="#eee" fill-opacity="0.01""##, Status::Fail),
+            (
+                r##"fill="#eee" fill-opacity="0" stroke="#000""##,
+                Status::Fail,
+            ),
+            (
+                r##"fill="#eee" fill-opacity="0" stroke="#000" stroke-opacity="0.01""##,
+                Status::Fail,
+            ),
+            (r##"fill="#eee" fill-opacity="0""##, Status::Pass),
+            (
+                r##"fill="#eee" fill-opacity="0" stroke="#000" stroke-opacity="0""##,
+                Status::Pass,
+            ),
+            (r##"fill="#eee" visibility="hidden""##, Status::Pass),
+            (r##"fill="#eee" opacity="0""##, Status::Pass),
+        ] {
+            let body = format!(
+                r#"{BOX}<rect x="90" y="10" width="100" height="60" {paint}/>
+                <rect x="10" y="200" width="100" height="60"/>"#
+            );
+            assert_eq!(status_of(&body), status, "{paint}");
+        }
+    }
+
+    /// A shape in the same group does not hide a box, visible or not.
+    #[test]
+    fn a_grouped_box_counts() {
+        for other in [
+            r#"<rect width="400" height="300" fill-opacity="0"/>"#,
+            r#"<rect width="400" height="300" visibility="hidden"/>"#,
+            r#"<g opacity="0"><rect width="400" height="300"/><path d="M0 0L9 9"/></g>"#,
+            r#"<rect x="92" y="212" width="5" height="5"/>"#,
+        ] {
+            let body = format!(
+                r#"<rect x="10" y="210" width="100" height="60"/>
+                <g><rect x="90" y="210" width="100" height="60"/>{other}</g>"#
+            );
+            assert_eq!(status_of(&body), Status::Fail, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_box_in_a_transparent_group_counts_unless_the_opacity_is_0() {
+        for (opacity, status) in [("0.5", Status::Fail), ("0", Status::Pass)] {
+            let body = format!(
+                r#"{BOX}<g opacity="{opacity}"><rect x="90" y="10" width="100" height="60"/></g>"#
+            );
+            assert_eq!(status_of(&body), status, "{opacity}");
+        }
+    }
+
     #[test]
     fn overlap_fixture_fails() {
         let svg = load(Path::new("tests/fixtures/overlap.svg")).unwrap();

@@ -231,9 +231,7 @@ fn first_painted(g: &Group, opacity: f32, effect: bool, size: Size) -> Option<Pa
                 }
             }
             Node::Path(p) => {
-                let fill = p.fill().is_some_and(|f| f.opacity().get() > 0.0);
-                let stroke = p.stroke().is_some_and(|s| s.opacity().get() > 0.0);
-                if p.is_visible() && (fill || stroke) {
+                if crate::geom::paints(p) {
                     return Some(Painted::Path {
                         path: p,
                         opacity,
