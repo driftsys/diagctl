@@ -88,4 +88,22 @@ mod tests {
         let svg = load(Path::new("tests/fixtures/crossing-at-node.svg")).unwrap();
         assert_eq!(check(&svg).status, Status::Pass);
     }
+
+    /// A crossing inside a node is allowed. A box drawn twice without text is
+    /// not a node.
+    #[test]
+    fn a_crossing_in_an_unlabelled_box_drawn_twice_counts() {
+        let boxed = r##"<rect x="100" y="50" width="200" height="200" fill="#eee"/>"##;
+        let lines = r##"<g fill="none" stroke="#000"><path d="M50 60L350 240"/></g>
+            <g fill="none" stroke="#000"><path d="M50 240L350 60"/></g>"##;
+        for (boxes, status) in [
+            (boxed.to_string(), Status::Pass),
+            (boxed.repeat(2), Status::Fail),
+        ] {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{boxes}{lines}</svg>"#
+            );
+            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{boxes}");
+        }
+    }
 }

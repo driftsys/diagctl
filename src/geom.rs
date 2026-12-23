@@ -31,11 +31,6 @@ impl BBox {
     pub fn contains(&self, o: &BBox) -> bool {
         self.x <= o.x && self.y <= o.y && self.right() >= o.right() && self.bottom() >= o.bottom()
     }
-    /// Whether both boxes have the same bounds, apart from rounding.
-    fn same_as(&self, o: &BBox) -> bool {
-        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
-        near(self.x, o.x) && near(self.y, o.y) && near(self.w, o.w) && near(self.h, o.h)
-    }
     pub fn union(&self, o: &BBox) -> BBox {
         let (x, y) = (self.x.min(o.x), self.y.min(o.y));
         BBox {
@@ -184,17 +179,18 @@ pub fn model(svg: &Svg) -> Vec<Element> {
         .collect()
 }
 
-/// Boxes of the nodes. A box that is drawn twice at the same place with no text
-/// inside it is left out: PlantUML draws each activation bar this way, and
-/// messages, notes, frames and nested bars cross the bars on purpose. HTML
-/// labels in a `<foreignObject>` are not seen.
+/// Boxes of the nodes. A box that is drawn more than once at the same place is
+/// left out when no text lies wholly inside it: PlantUML draws an activation bar
+/// this way (not with `!pragma teoz`), and messages, notes, frames and nested
+/// bars cross the bars on purpose. Text is measured with the bundled font, and
+/// HTML labels in a `<foreignObject>` are not seen.
 pub fn nodes(svg: &Svg) -> Vec<BBox> {
     let nodes: Vec<BBox> = model(svg)
         .into_iter()
         .filter(|e| e.kind == Kind::Node)
         .map(|e| e.bbox)
         .collect();
-    let twice = |n: &BBox| nodes.iter().filter(|o| n.same_as(o)).count() > 1;
+    let twice = |n: &BBox| nodes.iter().filter(|o| *o == n).count() > 1;
     if !nodes.iter().any(twice) {
         return nodes;
     }

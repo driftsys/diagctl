@@ -73,10 +73,17 @@ mod tests {
     /// overlap the bars on purpose.
     #[test]
     fn plantuml_activation_bars_pass() {
-        for name in ["plantuml-activation", "plantuml-activation-frames"] {
+        for (name, nodes) in [
+            ("plantuml-activation", 4),
+            ("plantuml-activation-frames", 10),
+        ] {
             let svg = load(Path::new(&format!("tests/fixtures/{name}.svg"))).unwrap();
             let r = check(&svg);
-            assert_eq!(r.status, Status::Pass, "{name}: {}", r.detail);
+            assert_eq!(
+                r.detail,
+                format!("{nodes} node(s), no overlapping pairs"),
+                "{name}"
+            );
         }
     }
 
@@ -87,13 +94,42 @@ mod tests {
             (String::new(), Status::Pass),
             (label(20), Status::Fail),
             (format!("<g>{}</g>", label(20)), Status::Fail),
-            // The label crosses the right side of the box.
+            // The label crosses the right side of the box, then its bottom.
             (label(95), Status::Pass),
+            (
+                r#"<text x="20" y="75" font-size="14">Label</text>"#.to_string(),
+                Status::Pass,
+            ),
+            // A third copy.
+            (BOX.to_string(), Status::Pass),
         ] {
             let body =
                 format!(r#"{BOX}{between}{BOX}<rect x="200" y="200" width="99" height="60"/>"#);
             assert_eq!(status_of(&body), status, "{between}");
         }
+    }
+
+    #[test]
+    fn only_a_box_with_the_same_bounds_is_a_copy() {
+        for other in [
+            r#"x="10" y="10" width="130" height="50""#,
+            r#"x="10.005" y="10" width="100" height="60""#,
+            r#"x="10" y="10.005" width="100" height="60""#,
+        ] {
+            let far = r#"<rect x="200" y="200" width="99" height="60"/>"#;
+            assert_eq!(
+                status_of(&format!("{BOX}<rect {other}/>{far}")),
+                Status::Fail,
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_box_drawn_twice_does_not_hide_other_overlaps() {
+        let bar = r#"<rect x="300" y="100" width="10" height="100"/>"#.repeat(2);
+        let second = r#"<rect x="90" y="10" width="100" height="60"/>"#;
+        assert_eq!(status_of(&format!("{BOX}{second}{bar}")), Status::Fail);
     }
 
     /// The limit of the rule: a third box over an unlabelled pair is not seen.
