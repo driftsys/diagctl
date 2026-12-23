@@ -19,7 +19,7 @@ just fmt        # prim + cargo fmt, in place
 just build      # full local gate (toolchain, prim, fmt, compile, test, clippy, shellcheck, install test)
 just verify     # commit-message lint + full gate — run before opening a PR
 just release      # release commit (version + changelog) on a new branch, from a clean, CI-green main
-just release-tag  # after that branch is merged: tag main and push the tag
+just release-tag  # after that branch is merged: tag the release commit and push the tag
 ```
 
 CI (`.github/workflows/ci.yml`) runs each gate through its `just` recipe, and
