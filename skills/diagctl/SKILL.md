@@ -7,51 +7,76 @@ description: Use when adding, rendering, editing or reviewing an SVG diagram in 
 
 A diagram can look right in a preview and still be unreadable where it is shown:
 the page shrinks a wide SVG and its text, and dark mode hides dark lines that
-have no background. `diagctl` measures the SVG as the reader sees it.
+have no background. `diagctl` finds these faults in the SVG file.
 
-**A diagram is finished when `check` and `pair` exit 0 on the final files.** A
-problem that you noticed but did not fix is not finished, even if it was there
-before your change.
+**A diagram is finished when `check` and `pair` exit 0 on the final, staged
+files, or when you reported each `FAIL` that is left to the user.** This
+includes faults that were there before your change.
 
 ## Steps
 
 1. Edit the source (`.puml`, `.d2` or `.drawio`) and render the SVG next to it,
    with the same base name.
-2. Stage both files. `pair` fails for a source that git does not track.
-3. Run:
+2. Run these commands on the source and the SVG:
 
    ```sh
    diagctl optimize --write docs/flow.svg
    diagctl check --target markdown docs/flow.svg
+   git add docs/flow.puml docs/flow.svg
    diagctl pair docs/flow.svg
    ```
 
-4. Fix each `FAIL` in the source, render again and repeat step 3.
-5. Report the last result of each command.
+3. For each `FAIL`, fix the source, render again and repeat step 2.
+4. Look at the rendered image. Report the last result of each command.
 
-Run `optimize` first: `check` gives wrong results for a file with a DOCTYPE,
-which draw.io writes, and `optimize` removes it.
+Keep this order. `optimize` removes the DOCTYPE that draw.io writes, and `check`
+gives wrong results for a file that has one. `pair` fails for a source that git
+does not track.
+
+A `PASS` whose text says `skipped` or `no px-sized text` was not measured. Check
+that point yourself.
 
 ## Choose the target
 
-| The SVG is shown by                                  | Use                 |
-| ---------------------------------------------------- | ------------------- |
-| a Markdown image or `<img>` (GitHub, GitLab, mdBook) | `--target markdown` |
-| `<svg>` markup placed directly in an HTML page       | `--target html`     |
+| The SVG is shown by                                  | Command                           |
+| ---------------------------------------------------- | --------------------------------- |
+| a Markdown image or `<img>` (GitHub, GitLab, mdBook) | `diagctl check --target markdown` |
+| `<svg>` markup placed directly in an HTML page       | `diagctl check --target html`     |
 
 `html` is the default, and it passes diagrams that are unreadable in Markdown.
 Always name the target.
 
 ## Fix a failure
 
-| `FAIL`                            | Fix in the source                                                                                                                                                        |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `dimensions`, no width and height | PlantUML: remove `skinparam svgDimensionStyle false`. D2: render with `--scale 1`.                                                                                       |
-| `dimensions`, wider than 800 px   | Lay the diagram out from top to bottom, or split it. A smaller scale makes the text smaller.                                                                             |
-| `min-font-size`                   | Make the diagram narrower first. A larger font often makes it wider.                                                                                                     |
-| `opaque-background`               | PlantUML: `skinparam backgroundColor white`. draw.io: no export setting passes yet (<https://github.com/driftsys/diagctl/issues/49>), so report this `FAIL` to the user. |
-| `aspect-ratio`                    | Change the direction of the layout, or split the diagram.                                                                                                                |
-| `pair-naming`, no source          | Look for the source first and ask the user if it is not in the repository. If there is none, draw the diagram again in D2 or PlantUML and say so.                        |
+| Check                 | Fix in the source                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `viewbox-present`     | Export again with the renderer's defaults. If the file has a `viewBox`, run `optimize --write` first.                        |
+| `no-fixed-dimensions` | PlantUML: `skinparam svgDimensionStyle false`. D2: render without `--scale`.                                                 |
+| `dimensions`          | No size: remove `skinparam svgDimensionStyle false`, or render D2 with `--scale 1`. Wider than 800 px: see "Too wide" below. |
+| `min-font-size`       | The detail gives the scale. Below 1.000: see "Too wide" below. At 1.000: use a larger font.                                  |
+| `opaque-background`   | PlantUML: `skinparam backgroundColor white`. D2: `--theme 0`. draw.io: see below.                                            |
+| `aspect-ratio`        | Change the direction of the layout, or split the diagram.                                                                    |
+| `contrast`            | Use a darker line colour.                                                                                                    |
+| `min-stroke-width`    | Use a thicker line.                                                                                                          |
+| `font-family`         | Add a generic fallback, such as `Arial, sans-serif`.                                                                         |
+| `node-overlap`        | See "Layout checks" below.                                                                                                   |
+| `edge-crossings`      | See "Layout checks" below.                                                                                                   |
+| `edge-node-overlap`   | See "Layout checks" below.                                                                                                   |
+| `label-overflow`      | Shorten the label, or add space around the drawing.                                                                          |
+| `pair-naming`         | No source: see "No source" below. Several sources: keep the one that the SVG comes from, and ask the user about the others.  |
+| `source-committed`    | Stage the source.                                                                                                            |
+
+- **Too wide:** lay the diagram out from top to bottom, or split it. Rendering
+  at a smaller scale does not help, because the text shrinks too.
+- **Layout checks:** look at the image. If shapes or lines really collide,
+  change the order or the direction of the layout. If they do not, the result is
+  false: report it to the user and do not distort the diagram.
+- **draw.io:** put a rectangle behind the whole drawing with
+  `fillColor=light-dark(#ffffff,#ffffff);strokeColor=none`. Turn off HTML and
+  word wrap on the labels (`html=0`), and use a font of 12 px or more, because
+  `check` does not read the size of these labels.
+- **No source:** search the repository and its history. If there is none, draw
+  the diagram again in D2 or PlantUML, and tell the user that it was redrawn.
 
 `diagctl check --help` lists every option. Exit code 1 means that a check
 failed, and 2 that a file could not be checked.

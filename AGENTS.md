@@ -28,8 +28,8 @@ built by cargo-dist (`release.yml`) on a `v*` tag.
 ## Agent skill
 
 `skills/diagctl/SKILL.md` teaches agents to use the tool. Update it in the same
-change as a command, an option or a check that it names. `tests/skill.rs` fails
-when one of these names no longer exists.
+change as a command, an option or a check. `tests/skill.rs` runs the commands of
+the skill, and fails when its table does not list exactly the existing checks.
 
 ## Workflow
 

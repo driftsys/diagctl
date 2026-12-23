@@ -1,62 +1,124 @@
-//! Keeps `skills/diagctl/SKILL.md` in step with the command line.
+//! Keeps `skills/diagctl/SKILL.md` in step with the command line: runs its
+//! commands, and compares its table with the checks that exist.
 
 use assert_cmd::Command;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 const SKILL: &str = include_str!("../skills/diagctl/SKILL.md");
 
-fn help(command: &str) -> String {
-    let out = Command::cargo_bin("diagctl")
-        .unwrap()
-        .args([command, "--help"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "no command `{command}`");
-    String::from_utf8(out.stdout).unwrap()
+/// Variables a git hook can set, which would point git at the wrong repository.
+const GIT_VARS: [&str; 5] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_CEILING_DIRECTORIES",
+];
+
+/// A new git repository with the two files that the skill names.
+fn repo(test: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("skill")
+        .join(test);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::copy("tests/fixtures/md-valid.svg", dir.join("docs/flow.svg")).unwrap();
+    std::fs::write(dir.join("docs/flow.puml"), "x\n").unwrap();
+    run(&dir, "git init -q");
+    dir
 }
 
-/// Every `diagctl ...` command line in the skill, in code blocks and in inline
-/// code.
-fn command_lines() -> Vec<Vec<&'static str>> {
-    SKILL
-        .split(['`', '\n'])
-        .filter_map(|part| part.trim().strip_prefix("diagctl "))
-        .map(|rest| rest.split_whitespace().collect())
-        .collect()
+/// Runs a command line without quotes in `dir`; returns its exit code and
+/// stdout.
+fn run(dir: &Path, line: &str) -> (i32, String) {
+    let mut words = line.split_whitespace();
+    let mut cmd = match words.next().unwrap() {
+        "diagctl" => Command::cargo_bin("diagctl").unwrap(),
+        "git" => Command::new("git"),
+        other => panic!("the skill runs an unknown program: {other}"),
+    };
+    for var in GIT_VARS {
+        cmd.env_remove(var);
+    }
+    let out = cmd.args(words).current_dir(dir).output().unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+    )
 }
 
 #[test]
-fn commands_and_options_in_the_skill_exist() {
-    let lines = command_lines();
-    for command in ["optimize", "check", "pair"] {
-        assert!(lines.iter().any(|l| l[0] == command), "{command} not found");
+fn commands_of_the_steps_pass_on_a_good_diagram() {
+    let block = SKILL.split("```sh").nth(1).unwrap();
+    let lines: Vec<&str> = block
+        .split("```")
+        .next()
+        .unwrap()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let starts = [
+        "diagctl optimize --write ",
+        "diagctl check --target markdown ",
+        "git add ",
+        "diagctl pair ",
+    ];
+    assert_eq!(lines.len(), starts.len());
+    let dir = repo("steps");
+    for (line, start) in lines.iter().zip(starts) {
+        assert!(line.starts_with(start), "expected `{start}`, got `{line}`");
+        let (code, out) = run(&dir, line);
+        assert_eq!(code, 0, "{line}\n{out}");
     }
-    for line in lines {
-        let help = help(line[0]);
-        for option in line.iter().filter(|word| word.starts_with("--")) {
-            assert!(help.contains(option), "{} has no {option}", line[0]);
+}
+
+#[test]
+fn inline_commands_are_accepted() {
+    let dir = repo("inline");
+    let commands: Vec<&str> = SKILL
+        .lines()
+        .flat_map(|line| line.split('`').skip(1).step_by(2))
+        .filter(|code| code.starts_with("diagctl "))
+        .collect();
+    assert_eq!(commands.len(), 3, "{commands:?}");
+    for command in commands {
+        let line = if command.ends_with("--help") {
+            command.to_string()
+        } else {
+            format!("{command} docs/flow.svg")
+        };
+        // 1 is a failed check: the fixture is made for Markdown, not for HTML.
+        let (code, out) = run(&dir, &line);
+        assert!(code == 0 || code == 1, "{line}: exit {code}\n{out}");
+    }
+}
+
+#[test]
+fn the_table_lists_exactly_the_checks_that_exist() {
+    let dir = repo("checks");
+    let mut real = BTreeSet::new();
+    for line in [
+        "diagctl check --target html --json docs/flow.svg",
+        "diagctl check --target markdown --json docs/flow.svg",
+        "diagctl pair --json docs/flow.svg",
+    ] {
+        let json: serde_json::Value = serde_json::from_str(&run(&dir, line).1).unwrap();
+        for result in json["results"].as_array().unwrap() {
+            real.insert(result["check"].as_str().unwrap().to_string());
         }
     }
-}
-
-#[test]
-fn check_names_in_the_skill_exist() {
-    let sources = [
-        include_str!("../src/checks/dimensions.rs"),
-        include_str!("../src/checks/min_font_size.rs"),
-        include_str!("../src/checks/opaque_background.rs"),
-        include_str!("../src/checks/aspect.rs"),
-        include_str!("../src/pair.rs"),
-        include_str!("../src/commands/pair.rs"),
-    ]
-    .concat();
     let table = SKILL.split("## Fix a failure").nth(1).unwrap();
-    let names: Vec<&str> = table
+    let listed: Vec<String> = table
         .lines()
         .filter_map(|line| line.strip_prefix("| `")?.split('`').next())
-        .filter(|name| *name != "FAIL")
+        .map(str::to_string)
         .collect();
-    assert_eq!(names.len(), 6);
-    for name in names {
-        assert!(sources.contains(&format!("\"{name}\"")), "no check {name}");
-    }
+    assert_eq!(
+        listed.len(),
+        real.len(),
+        "a check is listed twice or missing"
+    );
+    assert_eq!(listed.into_iter().collect::<BTreeSet<_>>(), real);
 }
