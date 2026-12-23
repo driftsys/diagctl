@@ -65,16 +65,16 @@ const BUNDLED_FAMILY: &str = "DejaVu Sans";
 /// family pointed at it and it set as the default family. Any `font-family` therefore
 /// resolves to the bundled font, yielding deterministic, platform-identical text geometry.
 ///
-/// Used only by the `label-overflow` check; the shared `load` path keeps its empty-font tree
-/// so the other checks are unaffected.
+/// The shared `load` path keeps its empty-font tree, so the checks that do not measure text
+/// are unaffected.
 pub fn shaped_tree(svg: &Svg) -> anyhow::Result<usvg::Tree> {
     Ok(usvg::Tree::from_str(&svg.raw, &bundled_font_options())?)
 }
 
 /// usvg options whose font DB holds only the bundled font, which every
-/// `font-family` resolves to. Used by `label-overflow` and by the `optimize`
-/// pixel-parity check, so that text is shaped and rendered the same way on
-/// every platform.
+/// `font-family` resolves to. Used by `label-overflow`, `min-font-size` and the
+/// `optimize` pixel-parity check, so that text is shaped and rendered the same
+/// way on every platform. Text without a size is 16 px, as in browsers.
 pub fn bundled_font_options() -> usvg::Options<'static> {
     let mut opt = usvg::Options::default();
     {
@@ -87,6 +87,7 @@ pub fn bundled_font_options() -> usvg::Options<'static> {
         db.set_fantasy_family(BUNDLED_FAMILY);
     }
     opt.font_family = BUNDLED_FAMILY.to_string();
+    opt.font_size = 16.0;
     opt
 }
 
