@@ -82,7 +82,7 @@ fn inline_commands_are_accepted() {
         .flat_map(|line| line.split('`').skip(1).step_by(2))
         .filter(|code| code.starts_with("diagctl "))
         .collect();
-    assert_eq!(commands.len(), 3, "{commands:?}");
+    assert_eq!(commands.len(), 4, "{commands:?}");
     for command in commands {
         let line = if command.ends_with("--help") {
             command.to_string()
@@ -92,6 +92,17 @@ fn inline_commands_are_accepted() {
         // 1 is a failed check: the fixture is made for Markdown, not for HTML.
         let (code, out) = run(&dir, &line);
         assert!(code == 0 || code == 1, "{line}: exit {code}\n{out}");
+    }
+}
+
+#[test]
+fn each_display_has_its_target() {
+    for (display, target) in [
+        ("| a Markdown image", "--target markdown`"),
+        ("| `<svg>` markup", "--target html`"),
+    ] {
+        let row = SKILL.lines().find(|line| line.starts_with(display));
+        assert!(row.unwrap().contains(target), "{row:?}");
     }
 }
 

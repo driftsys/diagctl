@@ -33,8 +33,9 @@ Keep this order. `optimize` removes the DOCTYPE that draw.io writes, and `check`
 gives wrong results for a file that has one. `pair` fails for a source that git
 does not track.
 
-A `PASS` whose text says `skipped` or `no px-sized text` was not measured. Check
-that point yourself.
+A `PASS` can also mean that there was nothing to measure: the text then says
+`skipped`, `no ...` or counts 0 of something that the image shows. Check that
+point in the image yourself.
 
 ## Choose the target
 
@@ -48,23 +49,23 @@ Always name the target.
 
 ## Fix a failure
 
-| Check                 | Fix in the source                                                                                                            |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `viewbox-present`     | Export again with the renderer's defaults. If the file has a `viewBox`, run `optimize --write` first.                        |
-| `no-fixed-dimensions` | PlantUML: `skinparam svgDimensionStyle false`. D2: render without `--scale`.                                                 |
-| `dimensions`          | No size: remove `skinparam svgDimensionStyle false`, or render D2 with `--scale 1`. Wider than 800 px: see "Too wide" below. |
-| `min-font-size`       | The detail gives the scale. Below 1.000: see "Too wide" below. At 1.000: use a larger font.                                  |
-| `opaque-background`   | PlantUML: `skinparam backgroundColor white`. D2: `--theme 0`. draw.io: see below.                                            |
-| `aspect-ratio`        | Change the direction of the layout, or split the diagram.                                                                    |
-| `contrast`            | Use a darker line colour.                                                                                                    |
-| `min-stroke-width`    | Use a thicker line.                                                                                                          |
-| `font-family`         | Add a generic fallback, such as `Arial, sans-serif`.                                                                         |
-| `node-overlap`        | See "Layout checks" below.                                                                                                   |
-| `edge-crossings`      | See "Layout checks" below.                                                                                                   |
-| `edge-node-overlap`   | See "Layout checks" below.                                                                                                   |
-| `label-overflow`      | Shorten the label, or add space around the drawing.                                                                          |
-| `pair-naming`         | No source: see "No source" below. Several sources: keep the one that the SVG comes from, and ask the user about the others.  |
-| `source-committed`    | Stage the source.                                                                                                            |
+| Check                 | Fix in the source                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `viewbox-present`     | Export again with the renderer's defaults. If the file has a `viewBox`, run `diagctl optimize --write` first.                          |
+| `no-fixed-dimensions` | PlantUML: `skinparam svgDimensionStyle false`. D2: render without `--scale`.                                                           |
+| `dimensions`          | No size: remove `skinparam svgDimensionStyle false`, or render D2 with `--scale 1`. Wider than 800 px: see "Too wide" below.           |
+| `min-font-size`       | Image wider than 800 px: see "Too wide" below. Otherwise: use a larger font, and do not render at a scale below 1. draw.io: see below. |
+| `opaque-background`   | PlantUML: `skinparam backgroundColor white`. D2: `--theme 0`, and no transparent root fill. draw.io: see below.                        |
+| `aspect-ratio`        | Change the direction of the layout, or split the diagram.                                                                              |
+| `contrast`            | Use a darker line colour. draw.io: see below.                                                                                          |
+| `min-stroke-width`    | Use a thicker line.                                                                                                                    |
+| `font-family`         | Add a generic fallback, such as `Arial, sans-serif`.                                                                                   |
+| `node-overlap`        | See "Layout checks" below.                                                                                                             |
+| `edge-crossings`      | See "Layout checks" below.                                                                                                             |
+| `edge-node-overlap`   | See "Layout checks" below.                                                                                                             |
+| `label-overflow`      | Shorten the label, or add space around the drawing.                                                                                    |
+| `pair-naming`         | No source: see "No source" below. Several sources: keep the one that the SVG comes from, and ask the user about the others.            |
+| `source-committed`    | Stage the source. If git ignores it, ask the user.                                                                                     |
 
 - **Too wide:** lay the diagram out from top to bottom, or split it. Rendering
   at a smaller scale does not help, because the text shrinks too.
@@ -73,8 +74,11 @@ Always name the target.
   false: report it to the user and do not distort the diagram.
 - **draw.io:** put a rectangle behind the whole drawing with
   `fillColor=light-dark(#ffffff,#ffffff);strokeColor=none`. Turn off HTML and
-  word wrap on the labels (`html=0`), and use a font of 12 px or more, because
-  `check` does not read the size of these labels.
+  word wrap on the labels (`html=0`), and use a font of 12 px or more. `diagctl`
+  misreads parts of these exports: it does not read the size of such labels, it
+  can miss overlapping boxes, and it measures `contrast` against black. Check
+  these three points in the image, and report a `contrast` `FAIL` on dark lines
+  as false.
 - **No source:** search the repository and its history. If there is none, draw
   the diagram again in D2 or PlantUML, and tell the user that it was redrawn.
 
