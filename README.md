@@ -44,7 +44,7 @@ One standalone binary (zero runtime dependencies) with these subcommands:
   | `contrast`            | 1     | stroke vs background below WCAG 3:1                                                                                                                                                   |
   | `min-stroke-width`    | 1     | hairline strokes below 0.5px                                                                                                                                                          |
   | `font-family`         | 1     | text with a single, non-generic family (no fallback)                                                                                                                                  |
-  | `min-font-size`       | 1     | `html`: `font-size` below 8px; `markdown`: below 11px after scaling to the displayed width (at most 800 px)                                                                           |
+  | `min-font-size`       | 1     | `html`: visible text below 8px; `markdown`: below 11px after scaling to the displayed width (at most 800 px). Inherited sizes, style sheets and transforms count                      |
   | `opaque-background`   | 1     | `markdown` only: no opaque `#ffffff` background in the root `<svg>` `style` attribute, and the first painted element is not an opaque `#ffffff` rectangle that covers the whole image |
   | `aspect-ratio`        | 2     | viewBox long/short ratio above 2.5                                                                                                                                                    |
   | `node-overlap`        | 2     | bounding-box overlap of unrelated nodes                                                                                                                                               |
@@ -54,8 +54,8 @@ One standalone binary (zero runtime dependencies) with these subcommands:
 
   Layer-2 geometry is computed from the rendered SVG via `usvg` (resolved
   geometry + transforms) with hand-rolled bezier-flattening / segment math — no
-  vision, near-zero cost. `label-overflow` additionally shapes text with an
-  embedded metrics font so text geometry is deterministic across platforms.
+  vision, near-zero cost. `label-overflow` and `min-font-size` read the text
+  with an embedded metrics font, so the results are the same on every platform.
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and

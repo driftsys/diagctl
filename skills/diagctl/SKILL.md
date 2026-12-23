@@ -74,10 +74,10 @@ Always name the target.
 - **draw.io:** put a rectangle behind the whole drawing with
   `fillColor=light-dark(#ffffff,#ffffff);strokeColor=none`. Turn off HTML and
   word wrap on the labels (`html=0`), and use a font of 12 px or more. `diagctl`
-  misreads parts of these exports: it does not read the size of such labels, it
-  can miss overlapping boxes, and it can measure `contrast` against black. Check
-  these three points in the image. A `contrast` `FAIL` is false only when the
-  lines are dark on the white rectangle: report it to the user.
+  misreads parts of these exports: it can miss overlapping boxes, and it can
+  measure `contrast` against black. Check these two points in the image. A
+  `contrast` `FAIL` is false only when the lines are dark on the white
+  rectangle: report it to the user.
 - **No source:** search the repository and its history. If there is none, draw
   the diagram again in D2 or PlantUML, and tell the user that it was redrawn.
 

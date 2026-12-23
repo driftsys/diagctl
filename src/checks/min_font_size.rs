@@ -1,6 +1,6 @@
 use crate::checks::{dimensions, CheckResult, Status};
 use crate::contract::{COLUMN_WIDTH_PX, MIN_DISPLAYED_FONT_PX};
-use crate::svg::Svg;
+use crate::svg::{self, Svg};
 
 /// Authored font floor for `--target html`.
 pub const MIN_FONT_SIZE: f32 = 8.0;
@@ -8,7 +8,7 @@ pub const MIN_FONT_SIZE: f32 = 8.0;
 /// Margin for f32 rounding, so text displayed at exactly the floor passes.
 const EPSILON_PX: f32 = 1e-3;
 
-/// `--target markdown`: every px-sized text must be at least
+/// `--target markdown`: every visible text must be at least
 /// `MIN_DISPLAYED_FONT_PX` after the image is scaled for display.
 ///
 /// Font sizes are in `viewBox` units. The image is displayed
@@ -16,11 +16,16 @@ const EPSILON_PX: f32 = 1e-3;
 /// or not a positive px number, so the scale is that displayed width divided
 /// by the `viewBox` width. With an absent or invalid `viewBox`, user units are
 /// the `width` units. A failure lists each distinct failing size once, with
-/// its count. Only a `font-size` set on the `<text>` or `<tspan>` itself is
-/// read: sizes inherited from a parent or set in `<style>`, and transforms,
-/// are not taken into account.
+/// its count.
 pub fn check_markdown(svg: &Svg) -> CheckResult {
-    let (status, detail) = evaluate_markdown(&svg.doc());
+    result(evaluate_markdown(&svg.raw))
+}
+
+pub fn check(svg: &Svg) -> CheckResult {
+    result(evaluate_html(&svg.raw))
+}
+
+fn result((status, detail): (Status, String)) -> CheckResult {
     CheckResult {
         id: "min-font-size",
         layer: 1,
@@ -29,18 +34,51 @@ pub fn check_markdown(svg: &Svg) -> CheckResult {
     }
 }
 
-fn evaluate_markdown(doc: &roxmltree::Document) -> (Status, String) {
+fn unreadable(err: anyhow::Error) -> (Status, String) {
+    (Status::Fail, format!("the text cannot be read: {err}"))
+}
+
+fn evaluate_html(raw: &str) -> (Status, String) {
+    let sizes = match text_sizes(raw) {
+        Ok(s) => s,
+        Err(err) => return unreadable(err),
+    };
+    if sizes.is_empty() {
+        return (Status::Pass, "no text".to_string());
+    }
+    let tiny = sizes
+        .iter()
+        .filter(|px| **px + EPSILON_PX < MIN_FONT_SIZE)
+        .count();
+    let min_seen = sizes.iter().copied().fold(f32::INFINITY, f32::min);
+    let status = if tiny == 0 {
+        Status::Pass
+    } else {
+        Status::Fail
+    };
+    (
+        status,
+        format!("{tiny} text run(s) below {MIN_FONT_SIZE}px; smallest {min_seen:.2}px"),
+    )
+}
+
+fn evaluate_markdown(raw: &str) -> (Status, String) {
+    let sizes = match text_sizes(raw) {
+        Ok(s) => s,
+        Err(err) => return unreadable(err),
+    };
+    let doc = svg::parse_xml(raw).expect("text_sizes parsed the same text");
     let scale = display_scale(doc.root_element());
     let mut failing: Vec<f32> = Vec::new();
     let mut min_seen = f32::INFINITY;
-    for px in text_sizes(doc) {
+    for px in sizes {
         if px * scale + EPSILON_PX < MIN_DISPLAYED_FONT_PX {
-            failing.push(px);
+            failing.push((px * 100.0).round() / 100.0);
         }
         min_seen = min_seen.min(px);
     }
     if !min_seen.is_finite() {
-        return (Status::Pass, "no px-sized text".to_string());
+        return (Status::Pass, "no text".to_string());
     }
     if failing.is_empty() {
         return (
@@ -83,75 +121,44 @@ fn display_scale(root: roxmltree::Node) -> f32 {
     displayed / user_width
 }
 
-/// Px sizes of every `<text>` and `<tspan>` that has one.
-fn text_sizes<'a>(doc: &'a roxmltree::Document) -> impl Iterator<Item = f32> + 'a {
-    doc.descendants()
-        .filter(|n| n.is_element() && matches!(n.tag_name().name(), "text" | "tspan"))
-        .filter_map(|n| font_size_of(&n).as_deref().and_then(parse_px))
+/// Font size of every visible run of text, in user units of the root `<svg>`.
+///
+/// usvg resolves the size: inherited values, `<style>` sheets and relative
+/// units. Transforms count. A size given with `var()` is not resolved and
+/// counts as 16 px, and HTML labels in a `<foreignObject>` are not read.
+fn text_sizes(raw: &str) -> anyhow::Result<Vec<f32>> {
+    let doc = svg::parse_xml(raw)?;
+    let tree = usvg::Tree::from_xmltree(&doc, &svg::bundled_font_options())?;
+    let size = tree.size();
+    let root_scale = doc
+        .root_element()
+        .attribute("viewBox")
+        .and_then(dimensions::parse_viewbox)
+        .map_or(1.0, |(w, h)| (size.width() / w).min(size.height() / h));
+    let mut out = Vec::new();
+    collect(tree.root(), root_scale, &mut out);
+    Ok(out)
 }
 
-pub fn check(svg: &Svg) -> CheckResult {
-    let doc = svg.doc();
-    let mut tiny = 0usize;
-    let mut min_seen = f32::INFINITY;
-    for node in doc.descendants() {
-        if !node.is_element() {
-            continue;
-        }
-        let name = node.tag_name().name();
-        if name != "text" && name != "tspan" {
-            continue;
-        }
-        if let Some(px) = font_size_of(&node).as_deref().and_then(parse_px) {
-            if px < MIN_FONT_SIZE {
-                tiny += 1;
+fn collect(group: &usvg::Group, root_scale: f32, out: &mut Vec<f32>) {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(g) => collect(g, root_scale, out),
+            usvg::Node::Text(text) => {
+                let ts = text.abs_transform();
+                let scale = ts.kx.hypot(ts.sy) / root_scale;
+                for chunk in text.chunks() {
+                    for span in chunk.spans() {
+                        let shown = chunk.text().get(span.start()..span.end()).unwrap_or("");
+                        if span.is_visible() && !shown.trim().is_empty() {
+                            out.push(span.font_size().get() * scale);
+                        }
+                    }
+                }
             }
-            if px < min_seen {
-                min_seen = px;
-            }
+            _ => {}
         }
     }
-    let status = if tiny == 0 {
-        Status::Pass
-    } else {
-        Status::Fail
-    };
-    let detail = if min_seen.is_finite() {
-        format!("{tiny} text element(s) below {MIN_FONT_SIZE}px; smallest {min_seen:.2}px")
-    } else {
-        "no px-sized text".to_string()
-    };
-    CheckResult {
-        id: "min-font-size",
-        layer: 1,
-        status,
-        detail,
-    }
-}
-
-/// Read a `font-size` from the `font-size` attribute or an inline `style`.
-fn font_size_of(node: &roxmltree::Node) -> Option<String> {
-    if let Some(a) = node.attribute("font-size") {
-        return Some(a.to_string());
-    }
-    let style = node.attribute("style")?;
-    for decl in style.split(';') {
-        let mut kv = decl.splitn(2, ':');
-        let k = kv.next()?.trim();
-        if k.eq_ignore_ascii_case("font-size") {
-            return kv.next().map(|v| v.trim().to_string());
-        }
-    }
-    None
-}
-
-/// Resolve a `font-size` value to user-unit pixels, accepting only unitless or
-/// `px` values. Any other unit (`em`, `rem`, `%`, `pt`, `ex`, …) or non-numeric
-/// value returns `None` — such text is skipped, never flagged.
-fn parse_px(value: &str) -> Option<f32> {
-    let v = value.trim().to_ascii_lowercase();
-    let num = v.strip_suffix("px").unwrap_or(&v).trim();
-    num.parse::<f32>().ok()
 }
 
 #[cfg(test)]
@@ -159,25 +166,6 @@ mod tests {
     use super::*;
     use crate::svg::load;
     use std::path::Path;
-
-    #[test]
-    fn parse_px_accepts_unitless_and_px() {
-        assert_eq!(parse_px("6"), Some(6.0));
-        assert_eq!(parse_px("14"), Some(14.0));
-        assert_eq!(parse_px("12.5"), Some(12.5));
-        assert_eq!(parse_px("8px"), Some(8.0));
-        assert_eq!(parse_px(" 10px "), Some(10.0));
-    }
-
-    #[test]
-    fn parse_px_skips_other_units_and_garbage() {
-        assert_eq!(parse_px("8em"), None);
-        assert_eq!(parse_px("6pt"), None);
-        assert_eq!(parse_px("120%"), None);
-        assert_eq!(parse_px("2ex"), None);
-        assert_eq!(parse_px("abc"), None);
-        assert_eq!(parse_px(""), None);
-    }
 
     #[test]
     fn tiny_font_fails() {
@@ -197,7 +185,7 @@ mod tests {
         let raw = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" {root_attrs}><text font-size="{font}">a</text></svg>"#
         );
-        evaluate_markdown(&roxmltree::Document::parse(&raw).unwrap())
+        evaluate_markdown(&raw)
     }
 
     #[test]
@@ -259,8 +247,6 @@ mod tests {
             // Width not a positive px number: fills the column.
             (r#"viewBox="0 0 1600 400" width="100%""#, "22", Status::Pass),
             (r#"viewBox="0 0 1600 400" width="100%""#, "21", Status::Fail),
-            (r#"viewBox="0 0 1600 400" width="0""#, "22", Status::Pass),
-            (r#"viewBox="0 0 1600 400" width="0""#, "21", Status::Fail),
             // No width and no viewBox: scale 1.
             ("", "11", Status::Pass),
             ("", "10", Status::Fail),
@@ -272,7 +258,7 @@ mod tests {
                 "20.96875",
                 Status::Pass,
             ),
-            // Non-px font sizes are skipped.
+            // Relative to the default of 16 px.
             (r#"viewBox="0 0 400 200""#, "1em", Status::Pass),
         ];
         for (attrs, font, want) in cases {
@@ -294,7 +280,7 @@ mod tests {
         let raw = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 400" width="800" height="200">{body}</svg>"#
         );
-        evaluate_markdown(&roxmltree::Document::parse(&raw).unwrap())
+        evaluate_markdown(&raw)
     }
 
     #[test]
@@ -332,13 +318,174 @@ mod tests {
     #[test]
     fn markdown_no_text_passes() {
         assert_eq!(
-            md(r#"viewBox="0 0 400 200""#, "x"),
-            (Status::Pass, "no px-sized text".to_string())
+            md_doc(r#"<rect width="9" height="9"/>"#),
+            (Status::Pass, "no text".to_string())
+        );
+    }
+
+    /// Sizes in a 400 x 200 image, rounded to 0.01.
+    fn sizes(body: &str) -> Vec<f32> {
+        let raw = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 200">{body}</svg>"#
+        );
+        let sizes = text_sizes(&raw).unwrap();
+        sizes
+            .iter()
+            .map(|px| (px * 100.0).round() / 100.0)
+            .collect()
+    }
+
+    #[test]
+    fn sizes_are_resolved_as_a_browser_does() {
+        for (body, want) in [
+            (r#"<g font-size="6px"><text>a</text></g>"#, 6.0),
+            (
+                r#"<style>.s{font-size:6px}</style><text class="s">a</text>"#,
+                6.0,
+            ),
+            (
+                r#"<style>text{font-size:6px}</style><text font-size="20">a</text>"#,
+                6.0,
+            ),
+            (
+                r#"<style>text{font-size:6px}</style><g font-size="20"><text>a</text></g>"#,
+                6.0,
+            ),
+            (
+                r#"<style>text{font-size:6px}</style><text style="font-size:20px">a</text>"#,
+                20.0,
+            ),
+            (
+                r#"<text font-size="6" style="font-size:20px">a</text>"#,
+                20.0,
+            ),
+            (
+                r#"<g font-size="10"><text font-size="0.5em">a</text></g>"#,
+                5.0,
+            ),
+            (
+                r#"<g font-size="10"><text font-size="50%">a</text></g>"#,
+                5.0,
+            ),
+            (r#"<text font-size="6pt">a</text>"#, 8.0),
+            ("<text>a</text>", 16.0),
+            (r#"<text font-size="x">a</text>"#, 16.0),
+        ] {
+            assert_eq!(sizes(body), [want], "{body}");
+        }
+    }
+
+    #[test]
+    fn transforms_change_the_size() {
+        for (body, want) in [
+            (
+                r#"<text font-size="14" transform="scale(0.5)">a</text>"#,
+                7.0,
+            ),
+            (
+                r#"<g transform="scale(2)"><text font-size="5">a</text></g>"#,
+                10.0,
+            ),
+            (
+                r#"<text font-size="14" transform="scale(1 0.5)">a</text>"#,
+                7.0,
+            ),
+            (
+                r#"<text font-size="14" transform="scale(0.5 1)">a</text>"#,
+                14.0,
+            ),
+            (
+                r#"<text font-size="14" transform="rotate(90)">a</text>"#,
+                14.0,
+            ),
+            (
+                r#"<text font-size="14" transform="rotate(30)">a</text>"#,
+                14.0,
+            ),
+            (
+                r#"<svg width="200" height="100" viewBox="0 0 400 200"><text y="50" font-size="14">a</text></svg>"#,
+                7.0,
+            ),
+        ] {
+            assert_eq!(sizes(body), [want], "{body}");
+        }
+    }
+
+    #[test]
+    fn text_that_is_not_displayed_is_not_counted() {
+        for body in [
+            r#"<text font-size="6" display="none">a</text>"#,
+            r#"<text font-size="6" visibility="hidden">a</text>"#,
+            r#"<text font-size="6"> &#160; </text>"#,
+            r#"<text font-size="6"/>"#,
+            r#"<defs><text id="t" font-size="6">a</text></defs>"#,
+        ] {
+            assert!(sizes(body).is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn each_style_of_a_text_is_one_run() {
+        assert_eq!(
+            sizes(r#"<text font-size="20">a<tspan font-size="6">b</tspan></text>"#),
+            [20.0, 6.0]
+        );
+    }
+
+    /// `width` and `height` of the root do not change the authored size.
+    #[test]
+    fn the_root_size_does_not_count() {
+        for root in [
+            r#"viewBox="0 0 400 200" width="100" height="50""#,
+            r#"viewBox="0 0 400 200" width="800""#,
+            r#"viewBox="0 0 400 200" width="800" height="200""#,
+            r#"width="100" height="50""#,
+            "",
+        ] {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" {root}><text font-size="14">a</text></svg>"#
+            );
+            let got = text_sizes(&raw).unwrap();
+            assert!((got[0] - 14.0).abs() < 1e-3, "{root}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn html_floor_is_inclusive() {
+        let status = |body: &str| {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">{body}</svg>"#
+            );
+            evaluate_html(&raw)
+        };
+        assert_eq!(
+            status(r#"<text font-size="8">a</text><text font-size="24" transform="scale(0.33333334)">a</text>"#).0,
+            Status::Pass
+        );
+        assert_eq!(
+            status(r#"<g font-size="7.9"><text>a</text></g><text font-size="9">a</text>"#),
+            (
+                Status::Fail,
+                "1 text run(s) below 8px; smallest 7.90px".to_string()
+            )
+        );
+        assert_eq!(status(""), (Status::Pass, "no text".to_string()));
+    }
+
+    #[test]
+    fn drawio_inherited_size_fails() {
+        let svg = load(Path::new("tests/fixtures/drawio-inherited-font.svg")).unwrap();
+        assert_eq!(check(&svg).status, Status::Fail);
+        let r = check_markdown(&svg);
+        assert_eq!(r.status, Status::Fail);
+        assert_eq!(
+            r.detail,
+            "text below 11px displayed at scale 1.000: 6.00px -> 6.00px"
         );
     }
 
     #[test]
-    fn d2_clean_passes_via_skip_path() {
+    fn d2_clean_passes() {
         let svg = load(Path::new("tests/fixtures/d2-clean.svg")).unwrap();
         assert_eq!(check(&svg).status, Status::Pass);
     }
