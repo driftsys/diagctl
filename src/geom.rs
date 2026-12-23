@@ -108,6 +108,12 @@ fn content_group(root: &Group) -> &Group {
     g
 }
 
+/// Whether neither the fill nor the stroke of `p` is visible.
+fn paints_nothing(p: &usvg::Path) -> bool {
+    p.fill().is_none_or(|f| f.opacity().get() == 0.0)
+        && p.stroke().is_none_or(|s| s.opacity().get() == 0.0)
+}
+
 fn classify(unit: &Node, canvas_area: f32) -> Element {
     if let Node::Text(t) = unit {
         return Element {
@@ -119,6 +125,9 @@ fn classify(unit: &Node, canvas_area: f32) -> Element {
     let mut max_filled = 0.0f32;
     let mut has_open_stroke = false;
     for_each_path(unit, &mut |p| {
+        if paints_nothing(p) {
+            return;
+        }
         let a = rect_to_bbox(p.abs_bounding_box()).area();
         if p.fill().is_some() {
             if a > max_filled {
