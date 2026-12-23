@@ -109,14 +109,31 @@ mod tests {
         }
     }
 
-    /// An invisible shape does not hide the box in the same group.
+    /// A shape in the same group does not hide a box, visible or not.
     #[test]
-    fn a_box_grouped_with_an_invisible_shape_counts() {
-        let body = format!(
-            r##"{BOX}<g><rect x="90" y="10" width="100" height="60" fill="#eee"/>
-            <rect x="90" y="10" width="300" height="280" fill="#eee" fill-opacity="0"/></g>"##
-        );
-        assert_eq!(status_of(&body), Status::Fail);
+    fn a_grouped_box_counts() {
+        for other in [
+            r#"<rect width="400" height="300" fill-opacity="0"/>"#,
+            r#"<rect width="400" height="300" visibility="hidden"/>"#,
+            r#"<g opacity="0"><rect width="400" height="300"/><path d="M0 0L9 9"/></g>"#,
+            r#"<rect x="92" y="212" width="5" height="5"/>"#,
+        ] {
+            let body = format!(
+                r#"<rect x="10" y="210" width="100" height="60"/>
+                <g><rect x="90" y="210" width="100" height="60"/>{other}</g>"#
+            );
+            assert_eq!(status_of(&body), Status::Fail, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_box_in_a_transparent_group_counts_unless_the_opacity_is_0() {
+        for (opacity, status) in [("0.5", Status::Fail), ("0", Status::Pass)] {
+            let body = format!(
+                r#"{BOX}<g opacity="{opacity}"><rect x="90" y="10" width="100" height="60"/></g>"#
+            );
+            assert_eq!(status_of(&body), status, "{opacity}");
+        }
     }
 
     #[test]

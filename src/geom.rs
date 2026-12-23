@@ -82,8 +82,8 @@ fn rect_to_bbox(r: usvg::Rect) -> BBox {
     }
 }
 
-/// Whether `p` is visible and has a fill or a stroke that is not fully
-/// transparent.
+/// Whether `p` is visible and has a fill or a stroke with an opacity above 0.
+/// The opacity of gradient stops is not read.
 pub fn paints(p: &usvg::Path) -> bool {
     p.is_visible()
         && (p.fill().is_some_and(|f| f.opacity().get() > 0.0)

@@ -54,7 +54,7 @@ mod tests {
     use crate::svg::load;
     use std::path::Path;
 
-    /// Also when the invisible line is in a group with a shorter visible one.
+    /// The invisible line is in a group with a shorter visible one.
     #[test]
     fn an_invisible_line_does_not_cross() {
         let status = |opacity: &str| {
