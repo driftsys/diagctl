@@ -9,10 +9,7 @@ quality gate — the Phase-2 tooling for the
 > **Status:** `check` runs a deterministic gate of 11 checks (`html`) or 12
 > checks (`markdown`) across Layers 0–2 (no vision, near-zero cost). `optimize`
 > runs a conservative, pixel-checked pass; `pair` checks that each SVG has one
-> committed source; `freshness` is stubbed. Full design, scope, and acceptance
-> criteria live in
-> **[metapowers#14](https://github.com/driftsys/metapowers/issues/14)**; the
-> remaining work is tracked in
+> committed source; `freshness` is stubbed. The missing features are
 > **[#16](https://github.com/driftsys/diagctl/issues/16)** (`freshness`) and
 > **[#18](https://github.com/driftsys/diagctl/issues/18)** (`label-overflow` for
 > nodes).
@@ -46,10 +43,10 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   | `dimensions`          | 0     | `markdown` only: no valid `viewBox`, `width`/`height` missing or not px, aspect more than 1 % off the `viewBox`, or width > 800 px                                                                                                                                                   |
   | `contrast`            | 1     | stroke vs background below WCAG 3:1, in any colour scheme (`light-dark()`) that the `style` of the root allows; a transparent background counts as the page                                                                                                                          |
   | `min-stroke-width`    | 1     | hairline strokes below 0.5px                                                                                                                                                                                                                                                         |
-  | `font-family`         | 1     | text with a single, non-generic family (no fallback)                                                                                                                                                                                                                                 |
+  | `font-family`         | 1     | a single, non-generic family (no fallback) set on a `<text>` or `<tspan>` itself; inherited values and style sheets are not read                                                                                                                                                     |
   | `min-font-size`       | 1     | `html`: text below 8px; `markdown`: below 11px after scaling to the displayed width (at most 800 px). Inherited sizes, style sheets and transforms count                                                                                                                             |
   | `opaque-background`   | 1     | `markdown` only: no opaque `#ffffff` background in the root `<svg>` `style` attribute, and the first painted element is not an opaque `#ffffff` rectangle that covers the whole image. When the `style` of the root allows several colour schemes, each one must have the background |
-  | `aspect-ratio`        | 2     | viewBox long/short ratio above 2.5                                                                                                                                                                                                                                                   |
+  | `aspect-ratio`        | 2     | long/short ratio above 2.5, from `width`/`height` when present, else from the viewBox                                                                                                                                                                                                |
   | `node-overlap`        | 2     | bounding-box overlap of unrelated nodes                                                                                                                                                                                                                                              |
   | `edge-crossings`      | 2     | edge–edge crossings in open whitespace                                                                                                                                                                                                                                               |
   | `edge-node-overlap`   | 2     | an edge routed through an unrelated node                                                                                                                                                                                                                                             |
@@ -70,12 +67,16 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   legal `<!--! -->` or PlantUML `<!--SRC=[...]-->` ones), `<metadata>`,
   Inkscape/Sodipodi elements and attributes, empty attribute-less
   `<g>`/`<defs>`, and whitespace between tags outside text and around the root
-  element. The output ends with one newline. `viewBox`, `<title>`, `<desc>`,
-  ids, styles, path data, numbers and text are never touched, and a second run
-  changes nothing. Both forms are rendered with resvg at 1× and 2× and must be
+  element. The output ends with one newline. A file with a `<script>` or a
+  DOCTYPE with an internal subset is left unchanged, and `<foreignObject>`,
+  elements from other namespaces and CSS that depends on the document structure
+  turn off some of these deletions. `viewBox`, `<title>`, `<desc>`, ids, styles,
+  path data, numbers and text are never touched, and a second run changes
+  nothing. Both forms are rendered with resvg at 1× and 2× and must be
   pixel-identical (exact, no tolerance); a render larger than 4096 × 4096 pixels
-  in area is scaled down to that area. Each file prints `PASS` or `FAIL` with
-  its size before and after; the output ends with
+  in area is scaled down to that area. Each file that can be read prints `PASS`
+  or `FAIL`, with its size before and after when it changes; when at least one
+  file could be processed, the output ends with
   `N files: P passed, F failed, C would change`, or with `W written` in place of
   `C would change` when `--write` is given. Without `--write` nothing is
   written; with it a file is rewritten in place only when it changes and parity
