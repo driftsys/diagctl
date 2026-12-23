@@ -2,13 +2,13 @@ use crate::checks::{dimensions, CheckResult, Status};
 use crate::contract::{COLUMN_WIDTH_PX, MIN_DISPLAYED_FONT_PX};
 use crate::svg::{self, Svg};
 
-/// Authored font floor for `--target html`.
+/// Font floor for `--target html`, in user units of the root `<svg>`.
 pub const MIN_FONT_SIZE: f32 = 8.0;
 
 /// Margin for f32 rounding, so text displayed at exactly the floor passes.
 const EPSILON_PX: f32 = 1e-3;
 
-/// `--target markdown`: every visible text must be at least
+/// `--target markdown`: every text must be at least
 /// `MIN_DISPLAYED_FONT_PX` after the image is scaled for display.
 ///
 /// Font sizes are in `viewBox` units. The image is displayed
@@ -121,32 +121,55 @@ fn display_scale(root: roxmltree::Node) -> f32 {
     displayed / user_width
 }
 
-/// Font size of every visible run of text, in user units of the root `<svg>`.
+/// Font size of every run of text, in user units of the root `<svg>`.
 ///
-/// usvg resolves the size: inherited values, `<style>` sheets and relative
-/// units. Transforms count. A size given with `var()` is not resolved and
-/// counts as 16 px, and HTML labels in a `<foreignObject>` are not read.
+/// usvg resolves the size: inherited values, `<style>` sheets, `em`, `%` and
+/// absolute units. Transforms count. A size that usvg does not resolve, such as
+/// `var()`, `calc()`, `rem` or a rule in `@media`, is ignored: the inherited
+/// size counts, or 16 px when there is none. Hidden and blank text is skipped,
+/// but fully transparent text and text outside the image count. HTML labels in
+/// a `<foreignObject>` and text in a `<pattern>` are not read.
 fn text_sizes(raw: &str) -> anyhow::Result<Vec<f32>> {
     let doc = svg::parse_xml(raw)?;
     let tree = usvg::Tree::from_xmltree(&doc, &svg::bundled_font_options())?;
     let size = tree.size();
-    let root_scale = doc
-        .root_element()
+    let root = doc.root_element();
+    let aspect = root.attribute("preserveAspectRatio").unwrap_or("");
+    let root_scale = root
         .attribute("viewBox")
         .and_then(dimensions::parse_viewbox)
-        .map_or(1.0, |(w, h)| (size.width() / w).min(size.height() / h));
+        .map_or(1.0, |(w, h)| {
+            let (x, y) = (size.width() / w, size.height() / h);
+            if aspect.contains("none") {
+                y
+            } else if aspect.contains("slice") {
+                x.max(y)
+            } else {
+                x.min(y)
+            }
+        });
     let mut out = Vec::new();
-    collect(tree.root(), root_scale, &mut out);
+    collect(
+        tree.root(),
+        usvg::Transform::identity(),
+        root_scale,
+        &mut out,
+    );
     Ok(out)
 }
 
-fn collect(group: &usvg::Group, root_scale: f32, out: &mut Vec<f32>) {
+/// `ts` is the transform of the parent. `abs_transform` is not used: usvg 0.45
+/// applies the transform of a `<use>` twice in it.
+fn collect(group: &usvg::Group, ts: usvg::Transform, root_scale: f32, out: &mut Vec<f32>) {
+    let ts = ts.pre_concat(group.transform());
     for node in group.children() {
         match node {
-            usvg::Node::Group(g) => collect(g, root_scale, out),
+            usvg::Node::Group(g) => collect(g, ts, root_scale, out),
             usvg::Node::Text(text) => {
-                let ts = text.abs_transform();
-                let scale = ts.kx.hypot(ts.sy) / root_scale;
+                // Height of the text across its baseline, so that a skew along
+                // the baseline does not count.
+                let area = (ts.sx * ts.sy - ts.kx * ts.ky).abs();
+                let scale = area / ts.sx.hypot(ts.ky) / root_scale;
                 for chunk in text.chunks() {
                     for span in chunk.spans() {
                         let shown = chunk.text().get(span.start()..span.end()).unwrap_or("");
@@ -403,6 +426,11 @@ mod tests {
                 14.0,
             ),
             (
+                r#"<text font-size="14" transform="rotate(90) scale(1 0.5)">a</text>"#,
+                7.0,
+            ),
+            (r#"<text font-size="6" transform="skewX(45)">a</text>"#, 6.0),
+            (
                 r#"<svg width="200" height="100" viewBox="0 0 400 200"><text y="50" font-size="14">a</text></svg>"#,
                 7.0,
             ),
@@ -425,10 +453,26 @@ mod tests {
     }
 
     #[test]
-    fn each_style_of_a_text_is_one_run() {
+    fn every_part_of_a_text_is_measured() {
         assert_eq!(
             sizes(r#"<text font-size="20">a<tspan font-size="6">b</tspan></text>"#),
             [20.0, 6.0]
+        );
+        assert_eq!(
+            sizes(r#"<text font-size="20">a<tspan x="0" dy="9" font-size="6">b</tspan></text>"#),
+            [20.0, 6.0]
+        );
+        // A blank part is not counted.
+        assert_eq!(
+            sizes(r#"<text font-size="20">a<tspan font-size="6">&#160;</tspan>b</text>"#),
+            [20.0, 20.0]
+        );
+        // One size for each instance of a `<use>`.
+        assert_eq!(
+            sizes(
+                r##"<defs><text id="t" font-size="6">a</text></defs><use xlink:href="#t"/><use xlink:href="#t" transform="scale(4)"/>"##
+            ),
+            [6.0, 24.0]
         );
     }
 
@@ -439,6 +483,9 @@ mod tests {
             r#"viewBox="0 0 400 200" width="100" height="50""#,
             r#"viewBox="0 0 400 200" width="800""#,
             r#"viewBox="0 0 400 200" width="800" height="200""#,
+            r#"viewBox="0 0 400 200" width="800" height="800" preserveAspectRatio="none""#,
+            r#"viewBox="0 0 400 200" width="800" height="800" preserveAspectRatio="xMidYMid slice""#,
+            r#"viewBox="0 0 400 200" width="800" height="800""#,
             r#"width="100" height="50""#,
             "",
         ] {
@@ -459,7 +506,7 @@ mod tests {
             evaluate_html(&raw)
         };
         assert_eq!(
-            status(r#"<text font-size="8">a</text><text font-size="24" transform="scale(0.33333334)">a</text>"#).0,
+            status(r#"<text font-size="8">a</text><text font-size="328" transform="scale(0.024390243)">a</text>"#).0,
             Status::Pass
         );
         assert_eq!(
@@ -470,6 +517,21 @@ mod tests {
             )
         );
         assert_eq!(status(""), (Status::Pass, "no text".to_string()));
+    }
+
+    #[test]
+    fn sizes_that_print_the_same_are_reported_once() {
+        let (_, detail) =
+            md_doc(r#"<text font-size="14">a</text><text font-size="14.001">b</text>"#);
+        assert!(detail.ends_with(": 14.00px -> 7.00px (x2)"), "{detail}");
+    }
+
+    #[test]
+    fn text_that_cannot_be_read_fails() {
+        for (status, detail) in [evaluate_html("<svg"), evaluate_markdown("<svg")] {
+            assert_eq!(status, Status::Fail);
+            assert!(detail.starts_with("the text cannot be read: "), "{detail}");
+        }
     }
 
     #[test]

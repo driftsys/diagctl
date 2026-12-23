@@ -33,7 +33,7 @@ pub struct CheckResult {
 type CheckFn = fn(&Svg) -> CheckResult;
 
 /// Runs every check for `target`. The targets differ in three checks:
-/// `html` forbids a fixed width/height and floors the authored font at
+/// `html` forbids a fixed width/height and floors the font at
 /// 8 px; `markdown` requires a width/height, floors the displayed font at
 /// 11 px and requires an opaque white background.
 pub fn run_all(svg: &Svg, target: Target) -> Vec<CheckResult> {
