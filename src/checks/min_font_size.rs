@@ -130,26 +130,39 @@ fn display_scale(root: roxmltree::Node) -> f32 {
 /// transparent text and text outside the image count. HTML labels in a
 /// `<foreignObject>`, and text in a `<pattern>` or an `<image>`, are not read.
 fn text_sizes(raw: &str) -> anyhow::Result<Vec<f32>> {
-    // Without these attributes, usvg does not scale the content of the root.
-    let mut unscaled = raw.to_string();
-    let doc = svg::parse_xml(raw)?;
-    let mut ranges: Vec<_> = doc
-        .root_element()
-        .attributes()
-        .filter(|a| {
-            a.namespace().is_none()
-                && matches!(a.name(), "width" | "height" | "preserveAspectRatio")
-        })
-        .map(|a| a.range())
-        .collect();
-    ranges.sort_by_key(|r| r.start);
-    for range in ranges.into_iter().rev() {
-        unscaled.replace_range(range, "");
-    }
+    let unscaled = without_root_scale(raw)?;
     let doc = svg::parse_xml(&unscaled)?;
     let tree = usvg::Tree::from_xmltree(&doc, &svg::bundled_font_options())?;
     let mut out = Vec::new();
     collect(tree.root(), usvg::Transform::identity(), &mut out);
+    Ok(out)
+}
+
+/// `raw` with a root size equal to its `viewBox`, so that usvg does not scale
+/// the content of the root. Without a `viewBox` there is no such scale.
+fn without_root_scale(raw: &str) -> anyhow::Result<String> {
+    let mut out = raw.to_string();
+    let doc = svg::parse_xml(raw)?;
+    let root = doc.root_element();
+    let Some((w, h)) = root
+        .attribute("viewBox")
+        .and_then(dimensions::parse_viewbox)
+    else {
+        return Ok(out);
+    };
+    let mut values: Vec<_> = root
+        .attributes()
+        .filter(|a| a.namespace().is_none())
+        .filter_map(|a| match a.name() {
+            "width" => Some((a.range_value(), w.to_string())),
+            "height" => Some((a.range_value(), h.to_string())),
+            _ => None,
+        })
+        .collect();
+    values.sort_by_key(|(range, _)| range.start);
+    for (range, value) in values.into_iter().rev() {
+        out.replace_range(range, &value);
+    }
     Ok(out)
 }
 
@@ -503,6 +516,23 @@ mod tests {
                 r##"<defs><text id="t" font-size="6">a</text></defs><use xlink:href="#t"/><use xlink:href="#t" transform="scale(4)"/>"##
             ),
             [6.0, 24.0]
+        );
+    }
+
+    #[test]
+    fn the_root_size_still_applies_to_its_content() {
+        let first = |raw: &str| (text_sizes(raw).unwrap()[0] * 100.0).round() / 100.0;
+        assert_eq!(
+            first(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><svg width="50%" height="50%" viewBox="0 0 400 200"><text y="50" font-size="32">a</text></svg></svg>"#
+            ),
+            16.0
+        );
+        assert_eq!(
+            first(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="800" viewBox="0 0 400 200"><style>svg[width] text{font-size:6px}</style><text>a</text></svg>"#
+            ),
+            6.0
         );
     }
 
