@@ -82,6 +82,18 @@ mod tests {
     }
 
     #[test]
+    fn text_that_cannot_be_measured_fails() {
+        let svg = load(Path::new("tests/fixtures/label-fits.svg")).unwrap();
+        let svg = Svg {
+            raw: "<svg".to_string(),
+            ..svg
+        };
+        let r = check(&svg);
+        assert_eq!(r.status, Status::Fail);
+        assert!(r.detail.contains("cannot be measured"), "{}", r.detail);
+    }
+
+    #[test]
     fn label_fits_passes() {
         assert_eq!(run("tests/fixtures/label-fits.svg").status, Status::Pass);
     }

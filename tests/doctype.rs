@@ -86,6 +86,29 @@ fn a_wide_image_with_a_doctype_fails_dimensions() {
     assert_eq!(status(&checks, "min-font-size"), "fail");
 }
 
+#[test]
+fn a_width_or_a_height_alone_fails_no_fixed_dimensions() {
+    for size in ["width=\"9\"", "height=\"9\""] {
+        let svg = format!(
+            "{DOCTYPE}<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 9\" {size}/>"
+        );
+        let (_, checks) = check(&svg, "html");
+        assert_eq!(status(&checks, "no-fixed-dimensions"), "fail", "{size}");
+    }
+}
+
+/// Entities of an internal subset are replaced before a check reads a value.
+#[test]
+fn a_file_with_an_internal_subset_is_measured() {
+    let svg = "<!DOCTYPE svg [<!ENTITY size \"4\">]>\
+        <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 90 60\">\
+        <text x=\"9\" y=\"40\" font-size=\"&size;\">a</text></svg>";
+    let (code, checks) = check(svg, "html");
+    assert_eq!(code, Some(1));
+    assert_eq!(status(&checks, "viewbox-present"), "pass");
+    assert_eq!(status(&checks, "min-font-size"), "fail");
+}
+
 /// An export of the draw.io command line, with the DOCTYPE that it writes.
 #[test]
 fn a_drawio_export_is_measured() {

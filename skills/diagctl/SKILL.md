@@ -50,7 +50,7 @@ Always name the target.
 
 | Check                 | Fix in the source                                                                                                                      |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `viewbox-present`     | Export again with the renderer's defaults. If the file has a `viewBox`, run `diagctl optimize --write` first.                          |
+| `viewbox-present`     | Export again with the renderer's defaults.                                                                                             |
 | `no-fixed-dimensions` | PlantUML: `skinparam svgDimensionStyle false`. D2: render without `--scale`.                                                           |
 | `dimensions`          | No size: remove `skinparam svgDimensionStyle false`, or render D2 with `--scale 1`. Wider than 800 px: see "Too wide" below.           |
 | `min-font-size`       | Image wider than 800 px: see "Too wide" below. Otherwise: use a larger font, and do not render at a scale below 1. draw.io: see below. |
