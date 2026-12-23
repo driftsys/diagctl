@@ -56,7 +56,7 @@ Always name the target.
 | `min-font-size`       | Image wider than 800 px: see "Too wide" below. Otherwise: use a larger font, and do not render at a scale below 1. draw.io: see below. |
 | `opaque-background`   | PlantUML: `skinparam backgroundColor white`. D2: `--theme 0`, and no transparent root fill. draw.io: see below.                        |
 | `aspect-ratio`        | Change the direction of the layout, or split the diagram.                                                                              |
-| `contrast`            | Use a darker line colour. draw.io: see below.                                                                                          |
+| `contrast`            | Use a line colour that differs more from the background. draw.io: see below.                                                           |
 | `min-stroke-width`    | Use a thicker line.                                                                                                                    |
 | `font-family`         | Add a generic fallback, such as `Arial, sans-serif`.                                                                                   |
 | `node-overlap`        | See "Layout checks" below.                                                                                                             |

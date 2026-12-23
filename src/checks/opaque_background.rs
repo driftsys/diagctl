@@ -14,7 +14,8 @@
 //! - Root CSS background: Chrome paints a CSS background of the root `<svg>`
 //!   under the whole image inside `<img>`. This was checked with files served
 //!   by GitHub; other browsers and GitLab were not checked. PlantUML writes its
-//!   background this way. Only the root `style` attribute is read, and only a
+//!   background this way. Only the root `style` attribute is read, after
+//!   `light-dark()` and `var()` are resolved, and only a
 //!   plain value: a single colour without an alpha part, plus harmless
 //!   keywords. A CSS comment, `!important`, an image or any unknown token
 //!   fails this rule. A `<style>` element is not read here, but `usvg` may turn
@@ -334,11 +335,17 @@ mod tests {
             check(&Svg::parse(light_fails.to_string()).unwrap()).detail,
             "in the light scheme, background fill is #121212, not #ffffff"
         );
-        let css = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: light dark; background: light-dark(#ffffff, #ffffff)"/>"#;
-        assert_eq!(
-            check(&Svg::parse(css.to_string()).unwrap()).status,
-            Status::Pass
-        );
+        let css = |background: &str| {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: light dark; background: {background}"/>"#
+            );
+            let r = check(&Svg::parse(raw).unwrap());
+            (r.status, r.detail)
+        };
+        assert_eq!(css("light-dark(#ffffff, #ffffff)").0, Status::Pass);
+        let (status, detail) = css("light-dark(#ffffff, #121212)");
+        assert_eq!(status, Status::Fail);
+        assert!(detail.starts_with("in the dark scheme, "), "{detail}");
         let dark = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: dark"><rect width="90" height="90" style="fill: light-dark(#fff, #121212)"/></svg>"#;
         let r = check(&Svg::parse(dark.to_string()).unwrap());
         assert!(

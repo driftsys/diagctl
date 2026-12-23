@@ -228,7 +228,12 @@ mod tests {
     /// Chrome paints the CSS background of the root in both schemes.
     #[test]
     fn a_white_root_background_counts_in_the_dark_scheme() {
-        for (background, status) in [("#ffffff", Status::Fail), ("transparent", Status::Pass)] {
+        for (background, status) in [
+            ("#ffffff", Status::Fail),
+            ("light-dark(#ffffff, #ffffff)", Status::Fail),
+            ("light-dark(#ffffff, #121212)", Status::Pass),
+            ("transparent", Status::Pass),
+        ] {
             let raw = format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="background: {background}; color-scheme: light dark"><path d="M0 0H9" style="stroke: light-dark(#000, #fff)"/></svg>"#
             );

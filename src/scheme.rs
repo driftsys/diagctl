@@ -5,10 +5,12 @@
 //! a stroke. draw.io writes both in its default SVG export.
 //!
 //! Each attribute value and each `<style>` element is resolved on its own. A
-//! custom property comes from the `style` attribute of the element or its
-//! nearest ancestor that declares it, then from the last declaration in a
-//! `<style>` element: selectors, `@supports` and `@media` are ignored. A file
-//! without `light-dark()` is left as it is.
+//! custom property that an attribute uses comes from the `style` attribute of
+//! the element or its nearest ancestor that declares it, then from the last
+//! declaration in a `<style>` element. One that a `<style>` element uses comes
+//! from the last declaration in a `<style>` element, then from the root.
+//! Selectors, `@supports` and `@media` are ignored. A value written as an XML
+//! entity, and a file without `light-dark()`, are left as they are.
 
 use crate::svg::parse_xml;
 use std::borrow::Cow;
@@ -68,10 +70,14 @@ pub fn resolve_colours(raw: &str, scheme: Scheme) -> Cow<'_, str> {
         .flat_map(|n| custom_properties(&raw[n.range()]))
         .collect();
 
+    let root_props = custom_properties(doc.root_element().attribute("style").unwrap_or(""));
+
     let mut parts: Vec<(Range<usize>, String)> = Vec::new();
     for node in elements() {
         if is_sheet(&node) {
-            let text = resolve(&raw[node.range()], scheme, |name| last(&sheet_props, name));
+            let text = resolve(&raw[node.range()], scheme, |name| {
+                last(&sheet_props, name).or_else(|| last(&root_props, name))
+            });
             parts.push((node.range(), text));
             continue;
         }
@@ -275,6 +281,11 @@ mod tests {
                 r##"<r fill="#aaa"/>"##,
                 r##"<r fill="#bbb"/>"##,
             ),
+            (
+                r##"<r a="light-dark(light-dark(#1,#2),#3,#4)"/>"##,
+                r##"<r a="light-dark(#1,#3,#4)"/>"##,
+                r##"<r a="light-dark(#2,#3,#4)"/>"##,
+            ),
             // Nothing to use: the call stays.
             (
                 r##"<r a="var(--none)" b="light-dark(#a)" c="light-dark(#a, #b, #c)" d="light-dark(#a"/>"##,
@@ -311,7 +322,28 @@ mod tests {
                 r##"<style>a{--my_c:(;)}</style><r fill="var(--my_c)"/>"##,
                 "(;)",
             ),
+            // A `style` attribute comes before a rule.
+            (
+                r##"<style>r{--c:#1}</style><r style="--c:#2" fill="var(--c)"/>"##,
+                "#2",
+            ),
+            (
+                r##"<style>r{--c:#1}</style><g style="--c:#2"><r fill="var(--c)"/></g>"##,
+                "#2",
+            ),
             // Not a declaration, or a value that cannot be copied.
+            (
+                r##"<style>a{--c:"a"}</style><r fill="var(--c, #4)"/>"##,
+                "#4",
+            ),
+            (
+                r##"<style>a{--c:a&amp;b}</style><r fill="var(--c, #4)"/>"##,
+                "#4",
+            ),
+            (
+                r##"<style>a{--c:<![CDATA[1]]>}</style><r fill="var(--c, #4)"/>"##,
+                "#4",
+            ),
             (
                 r##"<style>a{b:x--c:#1}</style><r fill="var(--c, #4)"/>"##,
                 "#4",
@@ -321,6 +353,36 @@ mod tests {
             let out = resolved(body, Scheme::Light);
             assert!(out.contains(&format!(r#"fill="{want}""#)), "{body}: {out}");
         }
+    }
+
+    #[test]
+    fn a_style_element_uses_its_rules_then_the_root() {
+        for (rule, want) in [
+            ("a{--c:#1} r{fill:var(--c)}", "fill:#1"),
+            ("r{fill:var(--c, #4)}", "fill:#2"),
+            ("r{fill:var(--d, #4)}", "fill:#4"),
+        ] {
+            let raw = format!(
+                r##"<svg style="--c:#2" fill="light-dark(1,2)"><style>{rule}</style></svg>"##
+            );
+            let out = resolve_colours(&raw, Scheme::Light);
+            assert!(out.contains(want), "{rule}: {out}");
+        }
+    }
+
+    #[test]
+    fn an_entity_that_is_used_twice_is_kept() {
+        let raw =
+            r##"<!DOCTYPE svg [<!ENTITY e "<r fill='light-dark(#1,#2)'/>">]><svg>&e;&e;</svg>"##;
+        let out = resolve_colours(raw, Scheme::Dark);
+        assert!(out.ends_with("<svg>&e;&e;</svg>"), "{out}");
+    }
+
+    #[test]
+    fn a_long_value_is_resolved() {
+        let long = "1 ".repeat(5000);
+        let body = format!(r##"<style>a{{--a:{long}}}</style><r d="var(--a)"/>"##);
+        assert!(!resolved(&body, Scheme::Light).contains("var("));
     }
 
     #[test]
@@ -385,5 +447,6 @@ mod tests {
             assert_eq!(of(style, "light-dark(#fff, #000)"), want, "{style}");
         }
         assert_eq!(of("color-scheme: dark", "#fff"), [light]);
+        assert_eq!(of("color-scheme: dark", "LIGHT-DARK(#fff, #000)"), [dark]);
     }
 }
