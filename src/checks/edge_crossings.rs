@@ -89,8 +89,8 @@ mod tests {
         assert_eq!(check(&svg).status, Status::Pass);
     }
 
-    /// A crossing inside a node is allowed. A box drawn twice without text is
-    /// not a node.
+    /// A crossing inside a node is allowed. A box drawn more than once
+    /// with no text wholly inside it is not a node.
     #[test]
     fn a_crossing_in_an_unlabelled_box_drawn_twice_counts() {
         let boxed = r##"<rect x="100" y="50" width="200" height="200" fill="#eee"/>"##;
