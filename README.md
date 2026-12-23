@@ -56,8 +56,9 @@ One standalone binary (zero runtime dependencies) with these subcommands:
   geometry + transforms) with hand-rolled bezier-flattening / segment math — no
   vision, near-zero cost. `label-overflow` and `min-font-size` read the text
   with an embedded metrics font, so the results are the same on every platform.
-  `min-font-size` does not read HTML labels (`<foreignObject>`) or a size that
-  uses `var()`, `calc()` or `rem`.
+  `min-font-size` does not read HTML labels (`<foreignObject>`), text in an
+  embedded image, or a size that uses `var()`, `calc()`, `rem` or a `@media`
+  rule.
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and

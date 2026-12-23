@@ -8,7 +8,7 @@ pub const MIN_FONT_SIZE: f32 = 8.0;
 /// Margin for f32 rounding, so text displayed at exactly the floor passes.
 const EPSILON_PX: f32 = 1e-3;
 
-/// `--target markdown`: every text must be at least
+/// `--target markdown`: all text that is read must be at least
 /// `MIN_DISPLAYED_FONT_PX` after the image is scaled for display.
 ///
 /// Font sizes are in `viewBox` units. The image is displayed
@@ -125,51 +125,46 @@ fn display_scale(root: roxmltree::Node) -> f32 {
 ///
 /// usvg resolves the size: inherited values, `<style>` sheets, `em`, `%` and
 /// absolute units. Transforms count. A size that usvg does not resolve, such as
-/// `var()`, `calc()`, `rem` or a rule in `@media`, is ignored: the inherited
-/// size counts, or 16 px when there is none. Hidden and blank text is skipped,
-/// but fully transparent text and text outside the image count. HTML labels in
-/// a `<foreignObject>` and text in a `<pattern>` are not read.
+/// `var()`, `calc()`, `rem` or a rule in `@media`, counts as if it were absent.
+/// Text without any size is 16 px. Hidden and blank text is skipped, but fully
+/// transparent text and text outside the image count. HTML labels in a
+/// `<foreignObject>`, and text in a `<pattern>` or an `<image>`, are not read.
 fn text_sizes(raw: &str) -> anyhow::Result<Vec<f32>> {
+    // Without these attributes, usvg does not scale the content of the root.
+    let mut unscaled = raw.to_string();
     let doc = svg::parse_xml(raw)?;
+    let mut ranges: Vec<_> = doc
+        .root_element()
+        .attributes()
+        .filter(|a| {
+            a.namespace().is_none()
+                && matches!(a.name(), "width" | "height" | "preserveAspectRatio")
+        })
+        .map(|a| a.range())
+        .collect();
+    ranges.sort_by_key(|r| r.start);
+    for range in ranges.into_iter().rev() {
+        unscaled.replace_range(range, "");
+    }
+    let doc = svg::parse_xml(&unscaled)?;
     let tree = usvg::Tree::from_xmltree(&doc, &svg::bundled_font_options())?;
-    let size = tree.size();
-    let root = doc.root_element();
-    let aspect = root.attribute("preserveAspectRatio").unwrap_or("");
-    let root_scale = root
-        .attribute("viewBox")
-        .and_then(dimensions::parse_viewbox)
-        .map_or(1.0, |(w, h)| {
-            let (x, y) = (size.width() / w, size.height() / h);
-            if aspect.contains("none") {
-                y
-            } else if aspect.contains("slice") {
-                x.max(y)
-            } else {
-                x.min(y)
-            }
-        });
     let mut out = Vec::new();
-    collect(
-        tree.root(),
-        usvg::Transform::identity(),
-        root_scale,
-        &mut out,
-    );
+    collect(tree.root(), usvg::Transform::identity(), &mut out);
     Ok(out)
 }
 
 /// `ts` is the transform of the parent. `abs_transform` is not used: usvg 0.45
 /// applies the transform of a `<use>` twice in it.
-fn collect(group: &usvg::Group, ts: usvg::Transform, root_scale: f32, out: &mut Vec<f32>) {
+fn collect(group: &usvg::Group, ts: usvg::Transform, out: &mut Vec<f32>) {
     let ts = ts.pre_concat(group.transform());
     for node in group.children() {
         match node {
-            usvg::Node::Group(g) => collect(g, ts, root_scale, out),
+            usvg::Node::Group(g) => collect(g, ts, out),
             usvg::Node::Text(text) => {
-                // Height of the text across its baseline, so that a skew along
-                // the baseline does not count.
+                // Height of horizontal text across its baseline, so that a skew
+                // along the baseline does not count.
                 let area = (ts.sx * ts.sy - ts.kx * ts.ky).abs();
-                let scale = area / ts.sx.hypot(ts.ky) / root_scale;
+                let scale = area / ts.sx.hypot(ts.ky);
                 for chunk in text.chunks() {
                     for span in chunk.spans() {
                         let shown = chunk.text().get(span.start()..span.end()).unwrap_or("");
@@ -440,6 +435,41 @@ mod tests {
     }
 
     #[test]
+    fn nested_and_mirrored_transforms_are_combined() {
+        for (body, want) in [
+            (
+                r#"<g transform="scale(0.5)"><g transform="scale(0.5)"><text font-size="20">a</text></g></g>"#,
+                5.0,
+            ),
+            (
+                r#"<g transform="rotate(90)"><text font-size="14" transform="scale(1 0.5)">a</text></g>"#,
+                7.0,
+            ),
+            (
+                r#"<text font-size="20" transform="scale(-1 1)">a</text>"#,
+                20.0,
+            ),
+            (
+                r#"<text font-size="20" transform="scale(1 -1)">a</text>"#,
+                20.0,
+            ),
+        ] {
+            assert_eq!(sizes(body), [want], "{body}");
+        }
+    }
+
+    #[test]
+    fn transparent_text_and_text_outside_the_image_count() {
+        for attrs in [r#"opacity="0""#, r#"fill-opacity="0""#, r#"x="90000""#] {
+            assert_eq!(
+                sizes(&format!(r#"<text font-size="6" {attrs}>a</text>"#)),
+                [6.0],
+                "{attrs}"
+            );
+        }
+    }
+
+    #[test]
     fn text_that_is_not_displayed_is_not_counted() {
         for body in [
             r#"<text font-size="6" display="none">a</text>"#,
@@ -483,8 +513,10 @@ mod tests {
             r#"viewBox="0 0 400 200" width="100" height="50""#,
             r#"viewBox="0 0 400 200" width="800""#,
             r#"viewBox="0 0 400 200" width="800" height="200""#,
-            r#"viewBox="0 0 400 200" width="800" height="800" preserveAspectRatio="none""#,
-            r#"viewBox="0 0 400 200" width="800" height="800" preserveAspectRatio="xMidYMid slice""#,
+            r#"viewBox="0 0 400 200" width="1600" height="200" preserveAspectRatio="none""#,
+            r#"viewBox="0 0 400 200" width="1600" height="200" preserveAspectRatio="xMidYMid slice""#,
+            r#"viewBox="0 0 400 200" width="1600" height="200" preserveAspectRatio="slice""#,
+            r#"viewBox="50 50 400 200" width="100%" height="50%""#,
             r#"viewBox="0 0 400 200" width="800" height="800""#,
             r#"width="100" height="50""#,
             "",
