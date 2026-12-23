@@ -11,13 +11,16 @@ quality gate — the Phase-2 tooling for the
 > runs a conservative, pixel-checked pass; `pair` checks that each SVG has one
 > committed source; `freshness` is stubbed. Full design, scope, and acceptance
 > criteria live in
-> **[metapowers#14](https://github.com/driftsys/metapowers/issues/14)**;
-> remaining checks are tracked in
-> **[#2](https://github.com/driftsys/diagctl/issues/2)**.
+> **[metapowers#14](https://github.com/driftsys/metapowers/issues/14)**; the
+> remaining work is tracked in
+> **[#16](https://github.com/driftsys/diagctl/issues/16)** (`freshness`) and
+> **[#18](https://github.com/driftsys/diagctl/issues/18)** (`label-overflow` for
+> nodes).
 
 ## What it does
 
-One standalone binary (zero runtime dependencies) with these subcommands:
+One standalone binary with these subcommands. Only `pair` needs another program,
+`git`:
 
 - **`check`** — the diagram gate. Each check prints `PASS`/`FAIL` with a layer
   tag; exit `0` clean · `1` ≥1 check failed · `2` operational error. It takes
@@ -62,20 +65,22 @@ One standalone binary (zero runtime dependencies) with these subcommands:
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and
-  copies everything else byte for byte: the XML declaration (UTF-8 only), the
-  DOCTYPE (without internal subset), comments (not legal `<!--! -->` or PlantUML
-  `<!--SRC=[...]-->` ones), `<metadata>`, Inkscape/Sodipodi elements and
-  attributes, empty attribute-less `<g>`/`<defs>`, and whitespace between tags
-  outside text. `viewBox`, `<title>`, `<desc>`, ids, styles, path data, numbers
-  and text are never touched, and a second run changes nothing. Both forms are
-  rendered with resvg at 1× and 2× and must be pixel-identical (exact, no
-  tolerance). Each file prints `PASS` or `FAIL` with its size before and after;
-  the output ends with `N files: P passed, F failed, C would
-  change`. Without
-  `--write` nothing is written; with `--write` a file is rewritten in place only
-  when it changes and parity holds. Exit `0` parity holds (also when files would
-  change) · `1` parity failed for ≥1 file · `2` a file could not be read, parsed
-  or written. Design:
+  copies everything else byte for byte. It deletes a byte order mark, the XML
+  declaration (UTF-8 only), the DOCTYPE (without internal subset), comments (not
+  legal `<!--! -->` or PlantUML `<!--SRC=[...]-->` ones), `<metadata>`,
+  Inkscape/Sodipodi elements and attributes, empty attribute-less
+  `<g>`/`<defs>`, and whitespace between tags outside text and around the root
+  element. The output ends with one newline. `viewBox`, `<title>`, `<desc>`,
+  ids, styles, path data, numbers and text are never touched, and a second run
+  changes nothing. Both forms are rendered with resvg at 1× and 2× and must be
+  pixel-identical (exact, no tolerance); a render larger than 4096 × 4096 pixels
+  in area is scaled down to that area. Each file prints `PASS` or `FAIL` with
+  its size before and after; the output ends with
+  `N files: P passed, F failed, C would change`, or with `W written` in place of
+  `C would change` when `--write` is given. Without `--write` nothing is
+  written; with it a file is rewritten in place only when it changes and parity
+  holds. Exit `0` parity holds (also when files would change) · `1` parity
+  failed for ≥1 file · `2` a file could not be read, parsed or written. Design:
   [docs/archive/specs/2026-12-10-diagctl-optimize-design.md](docs/archive/specs/2026-12-10-diagctl-optimize-design.md);
   decision:
   [docs/archive/decisions/2026-12-10-optimize-report-write-and-parity.md](docs/archive/decisions/2026-12-10-optimize-report-write-and-parity.md).
@@ -143,16 +148,17 @@ also when there are errors (the envelope of tblctl
   exit 2 and no JSON.
 
 It **reimplements** these checks in one binary rather than gluing svgo / svglint
-/ xmllint / contrast tools together — so consumers get a single dependency-free
-gate.
+/ xmllint / contrast tools together — so consumers get a single gate.
 
-### Not yet implemented (tracked in [#2](https://github.com/driftsys/diagctl/issues/2))
+### Not yet implemented
 
-- **label overflow (container variant)** — label vs its enclosing node. The
-  canvas variant (`label-overflow`) now ships, using an embedded metrics font
-  for deterministic geometry; container-fit is deferred pending trusted per-node
-  font metrics.
-- **`freshness`** subcommand body.
+- **label overflow (container variant)**
+  ([#18](https://github.com/driftsys/diagctl/issues/18)) — label vs its
+  enclosing node. The canvas variant (`label-overflow`) now ships, using an
+  embedded metrics font for deterministic geometry; container-fit is deferred
+  pending trusted per-node font metrics.
+- **`freshness`** subcommand body
+  ([#16](https://github.com/driftsys/diagctl/issues/16)).
 
 ## Install
 
