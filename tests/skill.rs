@@ -82,7 +82,7 @@ fn inline_commands_are_accepted() {
         .flat_map(|line| line.split('`').skip(1).step_by(2))
         .filter(|code| code.starts_with("diagctl "))
         .collect();
-    assert_eq!(commands.len(), 4, "{commands:?}");
+    assert_eq!(commands.len(), 3, "{commands:?}");
     for command in commands {
         let line = if command.ends_with("--help") {
             command.to_string()

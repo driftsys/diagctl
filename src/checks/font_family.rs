@@ -15,17 +15,7 @@ const GENERICS: &[&str] = &[
 ];
 
 pub fn check(svg: &Svg) -> CheckResult {
-    let doc = match roxmltree::Document::parse(&svg.raw) {
-        Ok(d) => d,
-        Err(_) => {
-            return CheckResult {
-                id: "font-family",
-                layer: 1,
-                status: Status::Pass,
-                detail: "unparseable; skipped".to_string(),
-            };
-        }
-    };
+    let doc = svg.doc();
     let mut bad = 0usize;
     for node in doc.descendants() {
         if !node.is_element() {

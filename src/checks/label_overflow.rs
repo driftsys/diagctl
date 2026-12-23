@@ -10,12 +10,12 @@ pub const OVERFLOW_SIZE_FRACTION: f32 = 0.15;
 pub fn check(svg: &Svg) -> CheckResult {
     let tree = match svg::shaped_tree(svg) {
         Ok(t) => t,
-        Err(_) => {
+        Err(err) => {
             return CheckResult {
                 id: "label-overflow",
                 layer: 2,
-                status: Status::Pass,
-                detail: "unshapeable; skipped".to_string(),
+                status: Status::Fail,
+                detail: format!("the text cannot be measured: {err}"),
             };
         }
     };
@@ -79,6 +79,18 @@ mod tests {
 
     fn run(fixture: &str) -> CheckResult {
         check(&load(Path::new(fixture)).unwrap())
+    }
+
+    #[test]
+    fn text_that_cannot_be_measured_fails() {
+        let svg = load(Path::new("tests/fixtures/label-fits.svg")).unwrap();
+        let svg = Svg {
+            raw: "<svg".to_string(),
+            ..svg
+        };
+        let r = check(&svg);
+        assert_eq!(r.status, Status::Fail);
+        assert!(r.detail.contains("cannot be measured"), "{}", r.detail);
     }
 
     #[test]
