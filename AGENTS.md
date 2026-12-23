@@ -25,6 +25,12 @@ CI (`.github/workflows/ci.yml`) runs each gate through its `just` recipe, and
 also cross-compiles the musl release targets with `cargo zigbuild`. Releases are
 built by cargo-dist (`release.yml`) on a `v*` tag.
 
+## Agent skill
+
+`skills/diagctl/SKILL.md` teaches agents to use the tool. Update it in the same
+change as a command, an option or a check. `tests/skill.rs` runs the commands of
+the skill, and fails when its table does not list exactly the existing checks.
+
 ## Workflow
 
 - Conventional Commits, enforced by the `commit-msg` hook (`git std lint`) with

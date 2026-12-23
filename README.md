@@ -180,6 +180,13 @@ From source:
 cargo install diagctl
 ```
 
+## Agent skill
+
+[`skills/diagctl/SKILL.md`](skills/diagctl/SKILL.md) tells a coding agent when
+to run `diagctl` and how to fix each failure. To use it in a project, copy the
+`skills/diagctl` directory into the skills directory of your agent, for example
+`.claude/skills/` for Claude Code.
+
 ## Relationship to metapowers
 
 The Phase-1 tech-diagramming skills do this gate by hand (skill self-check +
