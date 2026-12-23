@@ -73,10 +73,10 @@ Always name the target.
   false: report it to the user and do not distort the diagram.
 - **draw.io:** put a rectangle behind the whole drawing with
   `fillColor=#ffffff;strokeColor=none`, and export with the light theme:
-  `drawio -x -f svg --svg-theme light`. The default export changes its colours
-  in dark mode, so lines can disappear. Turn off HTML and word wrap on the
-  labels (`html=0`), and use a font of 12 px or more. `diagctl` can miss
-  overlapping boxes in these exports: check this point in the image.
+  `drawio -x -f svg --svg-theme light`. In the default export, the rectangle
+  becomes dark in dark mode, and `opaque-background` fails. Turn off HTML and
+  word wrap on the labels (`html=0`), and use a font of 12 px or more. `diagctl`
+  can miss overlapping boxes in these exports: check this point in the image.
 - **No source:** search the repository and its history. If there is none, draw
   the diagram again in D2 or PlantUML, and tell the user that it was redrawn.
 

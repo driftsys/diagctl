@@ -6,7 +6,7 @@ pub struct Svg {
     /// The file with its colours for `scheme`.
     pub tree: usvg::Tree,
     pub scheme: Scheme,
-    /// The file with its dark colours, when it has colours for both schemes.
+    /// The file with its dark colours, when both schemes are checked.
     pub dark_tree: Option<usvg::Tree>,
 }
 
@@ -37,6 +37,15 @@ impl std::fmt::Display for LoadError {
 }
 
 impl Svg {
+    /// Names `scheme` in a result, unless only the light scheme is checked.
+    pub fn scheme_note(&self, scheme: Scheme) -> &'static str {
+        match scheme {
+            Scheme::Dark => "in the dark scheme",
+            Scheme::Light if self.dark_tree.is_some() => "in the light scheme",
+            Scheme::Light => "",
+        }
+    }
+
     pub fn parse(raw: String) -> Result<Svg, LoadError> {
         let doc = parse_xml(&raw).map_err(|e| LoadError::Parse(usvg::Error::ParsingFailed(e)))?;
         let schemes = scheme::schemes(&raw, &doc);

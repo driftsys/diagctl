@@ -1,6 +1,7 @@
+use crate::checks::opaque_background::root_css_is_white;
 use crate::checks::{CheckResult, Status};
 use crate::color;
-use crate::scheme::Scheme;
+use crate::scheme::{resolve_colours, Scheme};
 use crate::svg::Svg;
 use usvg::{Group, Node, Paint};
 
@@ -13,20 +14,19 @@ const DARK_PAGE: (u8, u8, u8) = (0x12, 0x12, 0x12);
 /// Compares each stroke with the background, in each colour scheme of the file.
 /// The scheme with the lowest ratio gives the result.
 pub fn check(svg: &Svg) -> CheckResult {
-    let (mut low, mut min_ratio) = measure(&svg.tree, svg.scheme);
+    let (mut low, mut min_ratio) = measure(svg, &svg.tree, svg.scheme);
     let mut scheme = svg.scheme;
     if let Some(tree) = &svg.dark_tree {
-        let dark = measure(tree, Scheme::Dark);
+        let dark = measure(svg, tree, Scheme::Dark);
         if dark.1 < min_ratio {
             (low, min_ratio) = dark;
             scheme = Scheme::Dark;
         }
     }
     let status = if low == 0 { Status::Pass } else { Status::Fail };
-    let mode = match scheme {
-        Scheme::Dark => " in the dark scheme",
-        Scheme::Light if svg.dark_tree.is_some() => " in the light scheme",
-        Scheme::Light => "",
+    let mode = match svg.scheme_note(scheme) {
+        "" => String::new(),
+        note => format!(" {note}"),
     };
     let detail = if min_ratio.is_finite() {
         format!(
@@ -44,12 +44,12 @@ pub fn check(svg: &Svg) -> CheckResult {
 }
 
 /// The number of strokes below the limit, and the lowest ratio.
-fn measure(tree: &usvg::Tree, scheme: Scheme) -> (usize, f32) {
+fn measure(svg: &Svg, tree: &usvg::Tree, scheme: Scheme) -> (usize, f32) {
     let size = tree.size();
     let canvas_area = size.width() * size.height();
     let page = match scheme {
-        Scheme::Light => (255, 255, 255),
-        Scheme::Dark => DARK_PAGE,
+        Scheme::Dark if !root_css_is_white(&resolve_colours(&svg.raw, scheme)) => DARK_PAGE,
+        _ => (255, 255, 255),
     };
     let bg = background_color(tree.root(), canvas_area).unwrap_or(page);
     let bg_lum = color::relative_luminance(bg.0, bg.1, bg.2);
@@ -205,9 +205,47 @@ mod tests {
             ),
             "2 low-contrast stroke(s); min ratio 1.00 in the dark scheme (limit 3)"
         );
+        // The dark scheme is the worst, with 2 lines; light has 1.
+        assert_eq!(
+            detail(
+                "light dark",
+                "light-dark(#eee, #121212)",
+                "light-dark(#000, #131313)"
+            ),
+            "2 low-contrast stroke(s); min ratio 1.00 in the dark scheme (limit 3)"
+        );
+        // Equal ratios: the light scheme is named.
+        assert_eq!(
+            detail("light dark", "light-dark(#fff, #121212)", dark_ok),
+            "1 low-contrast stroke(s); min ratio 1.00 in the light scheme (limit 3)"
+        );
         assert_eq!(
             detail("light", faint, dark_ok),
             "1 low-contrast stroke(s); min ratio 1.00 (limit 3)"
+        );
+    }
+
+    /// Chrome paints the CSS background of the root in both schemes.
+    #[test]
+    fn a_white_root_background_counts_in_the_dark_scheme() {
+        for (background, status) in [("#ffffff", Status::Fail), ("transparent", Status::Pass)] {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="background: {background}; color-scheme: light dark"><path d="M0 0H9" style="stroke: light-dark(#000, #fff)"/></svg>"#
+            );
+            assert_eq!(
+                check(&Svg::parse(raw).unwrap()).status,
+                status,
+                "{background}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_partly_transparent_background_counts() {
+        let raw = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90"><rect width="90" height="90" fill="#000" fill-opacity="0.5"/><path d="M0 0H9" stroke="#000"/></svg>"##;
+        assert_eq!(
+            check(&Svg::parse(raw.to_string()).unwrap()).status,
+            Status::Fail
         );
     }
 
