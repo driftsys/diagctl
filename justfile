@@ -86,10 +86,11 @@ pre-push: lint-commits toolchain-check check fmt-check lint
 # Commit-message lint plus the full gate. Run before opening a PR.
 verify: lint-commits build
 
-# Cut a release commit + tag locally with git-std (changelog, version bump).
-# Requires a clean main equal to origin/main whose `ci` run passed. Pass
-# git-std options, e.g. `just release --release-as minor`. Publish with
-# `just release-push`.
+# Make a release commit with git-std (changelog, version bump) on a new branch
+# `release/v<version>`. Requires a clean main equal to origin/main whose `ci`
+# run passed. Pass git-std options, e.g. `just release --release-as 0.3.0`.
+# main accepts pull requests only: merge the branch through one, then run
+# `just release-tag`.
 release *ARGS: toolchain-check
     #!/usr/bin/env bash
     set -euo pipefail
@@ -100,13 +101,37 @@ release *ARGS: toolchain-check
     ci="$(gh run list --workflow ci --commit "$(git rev-parse HEAD)" \
         --json status,conclusion --jq '.[0] | if . == null then "no run" elif .status != "completed" then .status else .conclusion end')"
     [ "$ci" = success ] || { echo "release: ci has not passed on HEAD ($ci)" >&2; exit 1; }
-    git std bump {{ ARGS }}
+    git switch --quiet --create release/next
+    git std bump --no-tag --yes {{ ARGS }} || { git switch --quiet main; git branch --quiet -D release/next; exit 1; }
     cargo metadata --locked --format-version 1 >/dev/null
-    echo "release: review the commit and tag, then run 'just release-push'"
+    branch="release/v$(just _version)"
+    git branch --move "$branch"
+    echo "release: review the commit, push $branch and open a pull request;"
+    echo "release: after the merge, run 'just release-tag' on main"
 
-# Push the release commit and its tag; the tag triggers release.yml.
-release-push:
-    git push --follow-tags origin main
+# Tag the merged release commit and push the tag, which triggers release.yml.
+# Requires a clean main equal to origin/main.
+release-tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "release-tag: check out main first" >&2; exit 1; }
+    [ -z "$(git status --porcelain)" ] || { echo "release-tag: the working tree is not clean" >&2; exit 1; }
+    git fetch origin main --tags --quiet
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "release-tag: main is not equal to origin/main" >&2; exit 1; }
+    version="$(just _version)"
+    newest="$(sed -n 's/^## \[\{0,1\}\([0-9][^] ]*\).*/\1/p' CHANGELOG.md | head -n 1)"
+    [ "$version" = "$newest" ] || { echo "release-tag: Cargo.toml has $version but the newest heading of CHANGELOG.md is $newest" >&2; exit 1; }
+    case "$(git log -1 --format=%s)" in
+        "chore(release): $version"|"chore(release): $version (#"*) ;;
+        *) echo "release-tag: HEAD is not the release commit of $version" >&2; exit 1 ;;
+    esac
+    ! git rev-parse --quiet --verify "refs/tags/v$version" >/dev/null || { echo "release-tag: v$version exists" >&2; exit 1; }
+    git tag --annotate "v$version" --message "$version"
+    git push origin "refs/tags/v$version"
+
+# Print the version in Cargo.toml.
+_version:
+    @sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1
 
 # Set up a fresh clone.
 install:
