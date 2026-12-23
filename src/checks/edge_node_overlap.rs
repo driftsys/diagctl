@@ -58,6 +58,28 @@ mod tests {
     }
 
     #[test]
+    fn plantuml_frames_across_activation_bars_pass() {
+        let svg = load(Path::new("tests/fixtures/plantuml-activation-frames.svg")).unwrap();
+        let r = check(&svg);
+        assert_eq!(r.status, Status::Pass, "{}", r.detail);
+    }
+
+    #[test]
+    fn edge_through_an_unlabelled_box_fails_unless_it_is_drawn_twice() {
+        let bar = r##"<rect x="100" y="50" width="10" height="100" fill="#fff" stroke="#000"/>"##;
+        let line = r##"<path d="M20 90L300 90" fill="none" stroke="#000"/>"##;
+        for (bars, status) in [
+            (bar.to_string(), Status::Fail),
+            (bar.repeat(2), Status::Pass),
+        ] {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{bars}{line}</svg>"#
+            );
+            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{bars}");
+        }
+    }
+
+    #[test]
     fn edge_through_node_fails() {
         let svg = load(Path::new("tests/fixtures/edge-through-node.svg")).unwrap();
         let r = check(&svg);

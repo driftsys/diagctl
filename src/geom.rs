@@ -31,6 +31,11 @@ impl BBox {
     pub fn contains(&self, o: &BBox) -> bool {
         self.x <= o.x && self.y <= o.y && self.right() >= o.right() && self.bottom() >= o.bottom()
     }
+    /// Whether both boxes have the same bounds, apart from rounding.
+    fn same_as(&self, o: &BBox) -> bool {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        near(self.x, o.x) && near(self.y, o.y) && near(self.w, o.w) && near(self.h, o.h)
+    }
     pub fn union(&self, o: &BBox) -> BBox {
         let (x, y) = (self.x.min(o.x), self.y.min(o.y));
         BBox {
@@ -179,11 +184,41 @@ pub fn model(svg: &Svg) -> Vec<Element> {
         .collect()
 }
 
+/// Boxes of the nodes. A box that is drawn twice at the same place with no text
+/// inside it is left out: PlantUML draws each activation bar this way, and
+/// messages, notes, frames and nested bars cross the bars on purpose. HTML
+/// labels in a `<foreignObject>` are not seen.
 pub fn nodes(svg: &Svg) -> Vec<BBox> {
-    model(svg)
+    let nodes: Vec<BBox> = model(svg)
         .into_iter()
         .filter(|e| e.kind == Kind::Node)
         .map(|e| e.bbox)
+        .collect();
+    let twice = |n: &BBox| nodes.iter().filter(|o| n.same_as(o)).count() > 1;
+    if !nodes.iter().any(twice) {
+        return nodes;
+    }
+    // `svg.tree` has no text, because it is built without a font.
+    let Ok(shaped) = crate::svg::shaped_tree(svg) else {
+        return nodes;
+    };
+    let texts = text_boxes(shaped.root());
+    nodes
+        .iter()
+        .filter(|n| !twice(n) || texts.iter().any(|t| n.contains(t)))
+        .copied()
+        .collect()
+}
+
+/// Bounds of every text under `g`.
+pub fn text_boxes(g: &Group) -> Vec<BBox> {
+    g.children()
+        .iter()
+        .flat_map(|n| match n {
+            Node::Group(g) => text_boxes(g),
+            Node::Text(t) => vec![rect_to_bbox(t.abs_bounding_box())],
+            _ => Vec::new(),
+        })
         .collect()
 }
 

@@ -1,4 +1,5 @@
 use crate::checks::{CheckResult, Status};
+use crate::geom;
 use crate::svg::{self, Svg};
 
 /// Antialiasing / rounding headroom, in px.
@@ -19,16 +20,16 @@ pub fn check(svg: &Svg) -> CheckResult {
             };
         }
     };
+    // The canvas origin is assumed `(0,0)`, the usual case for a renderer viewBox.
     let size = tree.size();
     let (cw, ch) = (size.width(), size.height());
 
-    let mut bboxes: Vec<usvg::Rect> = Vec::new();
-    collect_text_bboxes(tree.root(), &mut bboxes);
+    let bboxes = geom::text_boxes(tree.root());
 
     let mut overflowing = 0usize;
     let mut worst = 0.0f32;
     for b in &bboxes {
-        let (x, y, w, h) = (b.x(), b.y(), b.width(), b.height());
+        let (x, y, w, h) = (b.x, b.y, b.w, b.h);
         let tol_x = OVERFLOW_ABS_FLOOR_PX.max(OVERFLOW_SIZE_FRACTION * w);
         let tol_y = OVERFLOW_ABS_FLOOR_PX.max(OVERFLOW_SIZE_FRACTION * h);
         let h_over = (-x).max(x + w - cw).max(0.0);
@@ -56,18 +57,6 @@ pub fn check(svg: &Svg) -> CheckResult {
         layer: 2,
         status,
         detail,
-    }
-}
-
-/// Collect the absolute bounding box of every `Text` node, recursing through groups.
-/// Canvas origin is assumed `(0,0)` — the near-universal case for renderer viewBoxes.
-fn collect_text_bboxes(g: &usvg::Group, out: &mut Vec<usvg::Rect>) {
-    for n in g.children() {
-        match n {
-            usvg::Node::Group(gg) => collect_text_bboxes(gg, out),
-            usvg::Node::Text(t) => out.push(t.abs_bounding_box()),
-            _ => {}
-        }
     }
 }
 
