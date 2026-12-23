@@ -69,25 +69,28 @@ mod tests {
         assert_eq!(r.detail, "4 node(s), no overlapping pairs");
     }
 
-    /// Two boxes that overlap by 20 px, the second one with `paint`.
-    fn overlap_with(paint: &str) -> Status {
+    fn status_of(body: &str) -> Status {
         let raw = format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
-            <rect x="10" y="10" width="100" height="60" fill="#eee"/>
-            <rect x="90" y="10" width="100" height="60" {paint}/>
-            <rect x="10" y="200" width="100" height="60" fill="#eee"/></svg>"##
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{body}</svg>"#
         );
         let tree = usvg::Tree::from_str(&raw, &usvg::Options::default()).unwrap();
         check(&Svg { raw, tree }).status
     }
 
+    const BOX: &str = r##"<rect x="10" y="10" width="100" height="60" fill="#eee"/>"##;
+
+    /// The second box overlaps `BOX` by 20 px.
     #[test]
     fn only_a_box_that_paints_nothing_is_ignored() {
         for (paint, status) in [
             (r##"fill="#eee""##, Status::Fail),
-            (r##"fill="#eee" fill-opacity="0.1""##, Status::Fail),
+            (r##"fill="#eee" fill-opacity="0.01""##, Status::Fail),
             (
                 r##"fill="#eee" fill-opacity="0" stroke="#000""##,
+                Status::Fail,
+            ),
+            (
+                r##"fill="#eee" fill-opacity="0" stroke="#000" stroke-opacity="0.01""##,
                 Status::Fail,
             ),
             (r##"fill="#eee" fill-opacity="0""##, Status::Pass),
@@ -95,9 +98,25 @@ mod tests {
                 r##"fill="#eee" fill-opacity="0" stroke="#000" stroke-opacity="0""##,
                 Status::Pass,
             ),
+            (r##"fill="#eee" visibility="hidden""##, Status::Pass),
+            (r##"fill="#eee" opacity="0""##, Status::Pass),
         ] {
-            assert_eq!(overlap_with(paint), status, "{paint}");
+            let body = format!(
+                r#"{BOX}<rect x="90" y="10" width="100" height="60" {paint}/>
+                <rect x="10" y="200" width="100" height="60"/>"#
+            );
+            assert_eq!(status_of(&body), status, "{paint}");
         }
+    }
+
+    /// An invisible shape does not hide the box in the same group.
+    #[test]
+    fn a_box_grouped_with_an_invisible_shape_counts() {
+        let body = format!(
+            r##"{BOX}<g><rect x="90" y="10" width="100" height="60" fill="#eee"/>
+            <rect x="90" y="10" width="300" height="280" fill="#eee" fill-opacity="0"/></g>"##
+        );
+        assert_eq!(status_of(&body), Status::Fail);
     }
 
     #[test]

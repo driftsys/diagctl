@@ -54,6 +54,22 @@ mod tests {
     use crate::svg::load;
     use std::path::Path;
 
+    /// Also when the invisible line is in a group with a shorter visible one.
+    #[test]
+    fn an_invisible_line_does_not_cross() {
+        let status = |opacity: &str| {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" stroke="#000" fill="none">
+                <path d="M10 10L390 290"/>
+                <g><path d="M390 10L10 290" stroke-opacity="{opacity}"/><path d="M350 10L390 40"/></g></svg>"##
+            );
+            let tree = usvg::Tree::from_str(&raw, &usvg::Options::default()).unwrap();
+            check(&Svg { raw, tree }).status
+        };
+        assert_eq!(status("1"), Status::Fail);
+        assert_eq!(status("0"), Status::Pass);
+    }
+
     #[test]
     fn cross_clean_passes() {
         let svg = load(Path::new("tests/fixtures/cross-clean.svg")).unwrap();

@@ -31,6 +31,15 @@ impl BBox {
     pub fn contains(&self, o: &BBox) -> bool {
         self.x <= o.x && self.y <= o.y && self.right() >= o.right() && self.bottom() >= o.bottom()
     }
+    pub fn union(&self, o: &BBox) -> BBox {
+        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
+        BBox {
+            x,
+            y,
+            w: self.right().max(o.right()) - x,
+            h: self.bottom().max(o.bottom()) - y,
+        }
+    }
     pub fn inset(&self, d: f32) -> BBox {
         BBox {
             x: self.x + d,
@@ -73,21 +82,35 @@ fn rect_to_bbox(r: usvg::Rect) -> BBox {
     }
 }
 
-fn node_bbox(n: &Node) -> BBox {
-    let r = match n {
-        Node::Group(g) => g.abs_bounding_box(),
-        Node::Path(p) => p.abs_bounding_box(),
-        Node::Image(i) => i.abs_bounding_box(),
-        Node::Text(t) => t.abs_bounding_box(),
-    };
-    rect_to_bbox(r)
+/// Whether `p` is visible and has a fill or a stroke that is not fully
+/// transparent.
+pub fn paints(p: &usvg::Path) -> bool {
+    p.is_visible()
+        && (p.fill().is_some_and(|f| f.opacity().get() > 0.0)
+            || p.stroke().is_some_and(|s| s.opacity().get() > 0.0))
 }
 
-/// Apply `f` to every Path under `n` (recursing into groups).
+/// Bounds of the content of `n` that paints something.
+fn painted_bbox(n: &Node) -> Option<BBox> {
+    match n {
+        Node::Group(g) if g.opacity().get() > 0.0 => g
+            .children()
+            .iter()
+            .filter_map(painted_bbox)
+            .reduce(|a, b| a.union(&b)),
+        Node::Path(p) if paints(p) => Some(rect_to_bbox(p.abs_bounding_box())),
+        Node::Image(i) if i.is_visible() => Some(rect_to_bbox(i.abs_bounding_box())),
+        Node::Text(t) => Some(rect_to_bbox(t.abs_bounding_box())),
+        _ => None,
+    }
+}
+
+/// Apply `f` to every Path under `n` that paints something (recursing into
+/// groups).
 fn for_each_path(n: &Node, f: &mut impl FnMut(&usvg::Path)) {
     match n {
-        Node::Path(p) => f(p),
-        Node::Group(g) => {
+        Node::Path(p) if paints(p) => f(p),
+        Node::Group(g) if g.opacity().get() > 0.0 => {
             for c in g.children() {
                 for_each_path(c, f);
             }
@@ -108,12 +131,6 @@ fn content_group(root: &Group) -> &Group {
     g
 }
 
-/// Whether neither the fill nor the stroke of `p` is visible.
-fn paints_nothing(p: &usvg::Path) -> bool {
-    p.fill().is_none_or(|f| f.opacity().get() == 0.0)
-        && p.stroke().is_none_or(|s| s.opacity().get() == 0.0)
-}
-
 fn classify(unit: &Node, canvas_area: f32) -> Element {
     if let Node::Text(t) = unit {
         return Element {
@@ -121,13 +138,15 @@ fn classify(unit: &Node, canvas_area: f32) -> Element {
             bbox: rect_to_bbox(t.abs_bounding_box()),
         };
     }
-    let bbox = node_bbox(unit);
+    let Some(bbox) = painted_bbox(unit) else {
+        return Element {
+            kind: Kind::Other,
+            bbox: rect_to_bbox(unit.abs_bounding_box()),
+        };
+    };
     let mut max_filled = 0.0f32;
     let mut has_open_stroke = false;
     for_each_path(unit, &mut |p| {
-        if paints_nothing(p) {
-            return;
-        }
         let a = rect_to_bbox(p.abs_bounding_box()).area();
         if p.fill().is_some() {
             if a > max_filled {
