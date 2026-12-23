@@ -14,17 +14,21 @@
 //! - Root CSS background: Chrome paints a CSS background of the root `<svg>`
 //!   under the whole image inside `<img>`. This was checked with files served
 //!   by GitHub; other browsers and GitLab were not checked. PlantUML writes its
-//!   background this way. Only the root `style` attribute is read, and only a
+//!   background this way. Only the root `style` attribute is read, after
+//!   `light-dark()` and `var()` are resolved, and only a
 //!   plain value: a single colour without an alpha part, plus harmless
 //!   keywords. A CSS comment, `!important`, an image or any unknown token
 //!   fails this rule. A `<style>` element is not read here, but `usvg` may turn
 //!   a stylesheet `background-color` into a painted rectangle, which the
 //!   rectangle rule then checks.
+//! - When the root allows both colour schemes of a file with `light-dark()`,
+//!   the background must be white in both.
 //! - Text is not seen: `svg::load` has no fonts, so `usvg` drops text. Text
 //!   painted before the rectangle would be hidden by it.
 
 use crate::checks::{CheckResult, Status};
 use crate::contract::BACKGROUND;
+use crate::scheme::{resolve_colours, Scheme};
 use crate::svg::Svg;
 use usvg::tiny_skia_path::{PathSegment, Point};
 use usvg::{Group, Node, Paint, Path, Rect, Size, Transform};
@@ -33,19 +37,33 @@ use usvg::{Group, Node, Paint, Path, Rect, Size, Transform};
 const EDGE_TOLERANCE_PX: f32 = 0.5;
 
 pub fn check(svg: &Svg) -> CheckResult {
-    let (status, detail) = if root_css_is_white(&svg.raw) {
-        (
-            Status::Pass,
-            format!("opaque {BACKGROUND} root CSS background"),
-        )
-    } else {
-        evaluate(&svg.tree)
-    };
+    let (status, detail) = evaluate_schemes(svg);
     CheckResult {
         id: "opaque-background",
         layer: 1,
         status,
         detail,
+    }
+}
+
+/// The background must be white in each scheme that is checked.
+fn evaluate_schemes(svg: &Svg) -> (Status, String) {
+    let evaluate_one = |tree: &usvg::Tree, scheme: Scheme| {
+        if root_css_is_white(&resolve_colours(&svg.raw, scheme)) {
+            let detail = format!("opaque {BACKGROUND} root CSS background");
+            return (Status::Pass, detail);
+        }
+        match (evaluate(tree), svg.scheme_note(scheme)) {
+            ((Status::Fail, detail), note) if !note.is_empty() => {
+                (Status::Fail, format!("{note}, {detail}"))
+            }
+            (result, _) => result,
+        }
+    };
+    let first = evaluate_one(&svg.tree, svg.scheme);
+    match &svg.dark_tree {
+        Some(tree) if first.0 == Status::Pass => evaluate_one(tree, Scheme::Dark),
+        _ => first,
     }
 }
 
@@ -67,7 +85,7 @@ const HARMLESS_KEYWORDS: &[&str] = &[
 /// True when the last `background` or `background-color` declaration in the
 /// root `style` attribute is exactly one colour equal to `BACKGROUND`, with no
 /// alpha part, plus only `HARMLESS_KEYWORDS`.
-fn root_css_is_white(raw: &str) -> bool {
+pub fn root_css_is_white(raw: &str) -> bool {
     let Ok(doc) = crate::svg::parse_xml(raw) else {
         return false;
     };
@@ -294,6 +312,46 @@ mod tests {
     use super::*;
     use crate::svg::load;
     use std::path::Path as FsPath;
+
+    #[test]
+    fn the_background_is_white_in_each_scheme() {
+        let result = |fixture: &str| {
+            let r = check(&load(&FsPath::new("tests/fixtures").join(fixture)).unwrap());
+            (r.status, r.detail)
+        };
+        assert_eq!(result("drawio-light-theme.svg").0, Status::Pass);
+        assert_eq!(result("drawio-adaptive-lines.svg").0, Status::Pass);
+        assert_eq!(
+            result("drawio-adaptive-background.svg"),
+            (
+                Status::Fail,
+                "in the dark scheme, background fill is #121212, not #ffffff".to_string()
+            )
+        );
+        let light_fails = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: light dark"><rect width="90" height="90" style="fill: light-dark(#121212, #fff)"/></svg>"#;
+        assert_eq!(
+            check(&Svg::parse(light_fails.to_string()).unwrap()).detail,
+            "in the light scheme, background fill is #121212, not #ffffff"
+        );
+        let css = |background: &str| {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: light dark; background: {background}"/>"#
+            );
+            let r = check(&Svg::parse(raw).unwrap());
+            (r.status, r.detail)
+        };
+        assert_eq!(css("light-dark(#ffffff, #ffffff)").0, Status::Pass);
+        let (status, detail) = css("light-dark(#ffffff, #121212)");
+        assert_eq!(status, Status::Fail);
+        assert!(detail.starts_with("in the dark scheme, "), "{detail}");
+        let dark = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90" style="color-scheme: dark"><rect width="90" height="90" style="fill: light-dark(#fff, #121212)"/></svg>"#;
+        let r = check(&Svg::parse(dark.to_string()).unwrap());
+        assert!(
+            r.detail.starts_with("in the dark scheme, background fill"),
+            "{}",
+            r.detail
+        );
+    }
 
     fn eval(body: &str) -> (Status, String) {
         let raw = format!(

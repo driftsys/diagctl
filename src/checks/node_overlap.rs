@@ -73,8 +73,7 @@ mod tests {
         let raw = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{body}</svg>"#
         );
-        let tree = usvg::Tree::from_str(&raw, &usvg::Options::default()).unwrap();
-        check(&Svg { raw, tree }).status
+        check(&Svg::parse(raw).unwrap()).status
     }
 
     const BOX: &str = r##"<rect x="10" y="10" width="100" height="60" fill="#eee"/>"##;

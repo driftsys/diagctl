@@ -8,6 +8,7 @@ mod optimize;
 mod output;
 mod pair;
 mod parity;
+mod scheme;
 mod svg;
 
 use clap::Parser;

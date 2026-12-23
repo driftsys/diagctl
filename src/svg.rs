@@ -1,8 +1,13 @@
+use crate::scheme::{self, Scheme};
 use std::path::Path;
 
 pub struct Svg {
     pub raw: String,
+    /// The file with its colours for `scheme`.
     pub tree: usvg::Tree,
+    pub scheme: Scheme,
+    /// The file with its dark colours, when both schemes are checked.
+    pub dark_tree: Option<usvg::Tree>,
 }
 
 /// Why a file could not be loaded.
@@ -32,6 +37,33 @@ impl std::fmt::Display for LoadError {
 }
 
 impl Svg {
+    /// Names `scheme` in a result, unless only the light scheme is checked.
+    pub fn scheme_note(&self, scheme: Scheme) -> &'static str {
+        match scheme {
+            Scheme::Dark => "in the dark scheme",
+            Scheme::Light if self.dark_tree.is_some() => "in the light scheme",
+            Scheme::Light => "",
+        }
+    }
+
+    pub fn parse(raw: String) -> Result<Svg, LoadError> {
+        let doc = parse_xml(&raw).map_err(|e| LoadError::Parse(usvg::Error::ParsingFailed(e)))?;
+        let schemes = scheme::schemes(&raw, &doc);
+        let tree = |scheme| {
+            usvg::Tree::from_str(
+                &scheme::resolve_colours(&raw, scheme),
+                &usvg::Options::default(),
+            )
+            .map_err(LoadError::Parse)
+        };
+        Ok(Svg {
+            tree: tree(schemes[0])?,
+            scheme: schemes[0],
+            dark_tree: schemes.get(1).map(|s| tree(*s)).transpose()?,
+            raw,
+        })
+    }
+
     /// The XML document of the file.
     pub fn doc(&self) -> roxmltree::Document<'_> {
         parse_xml(&self.raw).expect("load parsed the same text")
@@ -48,11 +80,7 @@ pub fn parse_xml(raw: &str) -> Result<roxmltree::Document<'_>, roxmltree::Error>
 }
 
 pub fn load(path: &Path) -> Result<Svg, LoadError> {
-    let raw = std::fs::read_to_string(path).map_err(LoadError::Read)?;
-    let doc = parse_xml(&raw).map_err(|e| LoadError::Parse(usvg::Error::ParsingFailed(e)))?;
-    let tree =
-        usvg::Tree::from_xmltree(&doc, &usvg::Options::default()).map_err(LoadError::Parse)?;
-    Ok(Svg { raw, tree })
+    Svg::parse(std::fs::read_to_string(path).map_err(LoadError::Read)?)
 }
 
 /// DejaVu Sans (Bitstream Vera / DejaVu license) — a single deterministic metrics font

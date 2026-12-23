@@ -56,7 +56,7 @@ Always name the target.
 | `min-font-size`       | Image wider than 800 px: see "Too wide" below. Otherwise: use a larger font, and do not render at a scale below 1. draw.io: see below. |
 | `opaque-background`   | PlantUML: `skinparam backgroundColor white`. D2: `--theme 0`, and no transparent root fill. draw.io: see below.                        |
 | `aspect-ratio`        | Change the direction of the layout, or split the diagram.                                                                              |
-| `contrast`            | Use a darker line colour. draw.io: see below.                                                                                          |
+| `contrast`            | Use a line colour that differs more from the background. draw.io: see below.                                                           |
 | `min-stroke-width`    | Use a thicker line.                                                                                                                    |
 | `font-family`         | Add a generic fallback, such as `Arial, sans-serif`.                                                                                   |
 | `node-overlap`        | See "Layout checks" below.                                                                                                             |
@@ -72,12 +72,11 @@ Always name the target.
   change the order or the direction of the layout. If they do not, the result is
   false: report it to the user and do not distort the diagram.
 - **draw.io:** put a rectangle behind the whole drawing with
-  `fillColor=light-dark(#ffffff,#ffffff);strokeColor=none`. Turn off HTML and
+  `fillColor=#ffffff;strokeColor=none`, and export with the light theme:
+  `drawio -x -f svg --svg-theme light`. In the default export, the rectangle
+  becomes dark in dark mode, and `opaque-background` fails. Turn off HTML and
   word wrap on the labels (`html=0`), and use a font of 12 px or more. `diagctl`
-  misreads parts of these exports: it can miss overlapping boxes, and it can
-  measure `contrast` against black. Check these two points in the image. A
-  `contrast` `FAIL` is false only when the lines are dark on the white
-  rectangle: report it to the user.
+  can miss overlapping boxes in these exports: check this point in the image.
 - **No source:** search the repository and its history. If there is none, draw
   the diagram again in D2 or PlantUML, and tell the user that it was redrawn.
 

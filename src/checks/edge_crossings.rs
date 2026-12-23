@@ -63,8 +63,7 @@ mod tests {
                 <path d="M10 10L390 290"/>
                 <g><path d="M390 10L10 290" stroke-opacity="{opacity}"/><path d="M350 10L390 40"/></g></svg>"##
             );
-            let tree = usvg::Tree::from_str(&raw, &usvg::Options::default()).unwrap();
-            check(&Svg { raw, tree }).status
+            check(&Svg::parse(raw).unwrap()).status
         };
         assert_eq!(status("1"), Status::Fail);
         assert_eq!(status("0"), Status::Pass);

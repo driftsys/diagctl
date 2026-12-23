@@ -1002,3 +1002,42 @@ fn strict_is_only_on_check() {
             .stderr(contains("unexpected argument '--strict'"));
     }
 }
+
+/// An export made with the draw.io recipe of the skill passes every check.
+#[test]
+fn drawio_light_theme_export_passes_the_markdown_target() {
+    assert_cmd::Command::cargo_bin("diagctl")
+        .unwrap()
+        .args(["check", "--target", "markdown"])
+        .arg("tests/fixtures/drawio-light-theme.svg")
+        .assert()
+        .code(0)
+        .stdout(contains("PASS  [L1] min-stroke-width  0 stroke(s)"));
+}
+
+/// `usvg` drops a stroke that it cannot read, so these checks must use the
+/// resolved colours.
+#[test]
+fn lines_with_light_dark_colours_are_checked() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let file = dir.join("light-dark-lines.svg");
+    let line = |d: &str| {
+        format!(
+            r#"<path d="{d}" fill="none" stroke-width="0.2" style="stroke: light-dark(#000, #fff)"/>"#
+        )
+    };
+    let (a, b) = (line("M10 10L390 290"), line("M390 10L10 290"));
+    std::fs::write(
+        &file,
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{a}{b}</svg>"#),
+    )
+    .unwrap();
+    assert_cmd::Command::cargo_bin("diagctl")
+        .unwrap()
+        .arg("check")
+        .arg(&file)
+        .assert()
+        .code(1)
+        .stdout(contains("FAIL  [L1] min-stroke-width"))
+        .stdout(contains("FAIL  [L2] edge-crossings"));
+}

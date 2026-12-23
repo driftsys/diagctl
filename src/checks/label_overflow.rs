@@ -88,8 +88,7 @@ mod tests {
             let raw = format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><text x="320" y="50"{size}>Eleven letters</text></svg>"#
             );
-            let tree = usvg::Tree::from_str(&raw, &usvg::Options::default()).unwrap();
-            check(&Svg { raw, tree }).status
+            check(&Svg::parse(raw).unwrap()).status
         };
         assert_eq!(status(r#" font-size="12""#), Status::Pass);
         assert_eq!(status(""), Status::Fail);
