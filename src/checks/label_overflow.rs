@@ -10,12 +10,12 @@ pub const OVERFLOW_SIZE_FRACTION: f32 = 0.15;
 pub fn check(svg: &Svg) -> CheckResult {
     let tree = match svg::shaped_tree(svg) {
         Ok(t) => t,
-        Err(_) => {
+        Err(err) => {
             return CheckResult {
                 id: "label-overflow",
                 layer: 2,
-                status: Status::Pass,
-                detail: "unshapeable; skipped".to_string(),
+                status: Status::Fail,
+                detail: format!("the text cannot be measured: {err}"),
             };
         }
     };

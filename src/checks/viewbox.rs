@@ -2,9 +2,7 @@ use crate::checks::{CheckResult, Status};
 use crate::svg::Svg;
 
 pub fn check(svg: &Svg) -> CheckResult {
-    let present = roxmltree::Document::parse(&svg.raw)
-        .map(|doc| doc.root_element().attribute("viewBox").is_some())
-        .unwrap_or(false);
+    let present = svg.doc().root_element().attribute("viewBox").is_some();
     let (status, detail) = if present {
         (Status::Pass, "root <svg> has a viewBox".to_string())
     } else {

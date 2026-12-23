@@ -2,22 +2,18 @@ use crate::checks::{CheckResult, Status};
 use crate::svg::Svg;
 
 pub fn check(svg: &Svg) -> CheckResult {
-    let (status, detail) = match roxmltree::Document::parse(&svg.raw) {
-        Ok(doc) => {
-            let root = doc.root_element();
-            if root.attribute("width").is_some() || root.attribute("height").is_some() {
-                (
-                    Status::Fail,
-                    "root <svg> has a fixed width/height (use viewBox only)".to_string(),
-                )
-            } else {
-                (
-                    Status::Pass,
-                    "no fixed width/height on root <svg>".to_string(),
-                )
-            }
-        }
-        Err(_) => (Status::Pass, "unparseable; skipped".to_string()),
+    let doc = svg.doc();
+    let root = doc.root_element();
+    let (status, detail) = if root.has_attribute("width") || root.has_attribute("height") {
+        (
+            Status::Fail,
+            "root <svg> has a fixed width/height (use viewBox only)".to_string(),
+        )
+    } else {
+        (
+            Status::Pass,
+            "no fixed width/height on root <svg>".to_string(),
+        )
     };
     CheckResult {
         id: "no-fixed-dimensions",

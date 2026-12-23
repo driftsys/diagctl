@@ -14,10 +14,7 @@ use crate::svg::Svg;
 const ASPECT_TOLERANCE: f32 = 0.01;
 
 pub fn check(svg: &Svg) -> CheckResult {
-    let (status, detail) = match roxmltree::Document::parse(&svg.raw) {
-        Ok(doc) => evaluate(doc.root_element()),
-        Err(_) => (Status::Pass, "unparseable; skipped".to_string()),
-    };
+    let (status, detail) = evaluate(svg.doc().root_element());
     CheckResult {
         id: "dimensions",
         layer: 0,

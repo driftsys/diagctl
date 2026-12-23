@@ -29,13 +29,12 @@ includes faults that were there before your change.
 3. For each `FAIL`, fix the source, render again and repeat step 2.
 4. Look at the rendered image. Report the last result of each command.
 
-Keep this order. `optimize` removes the DOCTYPE that draw.io writes, and `check`
-gives wrong results for a file that has one. `pair` fails for a source that git
-does not track.
+Keep this order, so that `check` reads the file that you commit. `pair` fails
+for a source that git does not track.
 
 A `PASS` can also mean that there was nothing to measure: the text then says
-`skipped`, `no ...` or counts 0 of something that the image shows. Check that
-point in the image yourself.
+`no ...` or counts 0 of something that the image shows. Check that point in the
+image yourself.
 
 ## Choose the target
 

@@ -47,11 +47,7 @@ const TEXT_ELEMENTS: [&str; 8] = [
 /// Optimizes `src`. The input must be well-formed XML: an error is returned
 /// when it is not.
 pub fn optimize(src: &str) -> Result<String, roxmltree::Error> {
-    let opt = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
-    };
-    let doc = roxmltree::Document::parse_with_options(src, opt)?;
+    let doc = crate::svg::parse_xml(src)?;
     if has_internal_subset(src, &doc)
         || doc
             .descendants()

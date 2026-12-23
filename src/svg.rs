@@ -31,9 +31,27 @@ impl std::fmt::Display for LoadError {
     }
 }
 
+impl Svg {
+    /// The XML document of the file.
+    pub fn doc(&self) -> roxmltree::Document<'_> {
+        parse_xml(&self.raw).expect("load parsed the same text")
+    }
+}
+
+/// Parses XML that can have a DOCTYPE, which draw.io and Inkscape write.
+pub fn parse_xml(raw: &str) -> Result<roxmltree::Document<'_>, roxmltree::Error> {
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    roxmltree::Document::parse_with_options(raw, options)
+}
+
 pub fn load(path: &Path) -> Result<Svg, LoadError> {
     let raw = std::fs::read_to_string(path).map_err(LoadError::Read)?;
-    let tree = usvg::Tree::from_str(&raw, &usvg::Options::default()).map_err(LoadError::Parse)?;
+    let doc = parse_xml(&raw).map_err(|e| LoadError::Parse(usvg::Error::ParsingFailed(e)))?;
+    let tree =
+        usvg::Tree::from_xmltree(&doc, &usvg::Options::default()).map_err(LoadError::Parse)?;
     Ok(Svg { raw, tree })
 }
 

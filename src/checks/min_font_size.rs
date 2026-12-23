@@ -20,10 +20,7 @@ const EPSILON_PX: f32 = 1e-3;
 /// read: sizes inherited from a parent or set in `<style>`, and transforms,
 /// are not taken into account.
 pub fn check_markdown(svg: &Svg) -> CheckResult {
-    let (status, detail) = match roxmltree::Document::parse(&svg.raw) {
-        Ok(doc) => evaluate_markdown(&doc),
-        Err(_) => (Status::Pass, "unparseable; skipped".to_string()),
-    };
+    let (status, detail) = evaluate_markdown(&svg.doc());
     CheckResult {
         id: "min-font-size",
         layer: 1,
@@ -94,17 +91,7 @@ fn text_sizes<'a>(doc: &'a roxmltree::Document) -> impl Iterator<Item = f32> + '
 }
 
 pub fn check(svg: &Svg) -> CheckResult {
-    let doc = match roxmltree::Document::parse(&svg.raw) {
-        Ok(d) => d,
-        Err(_) => {
-            return CheckResult {
-                id: "min-font-size",
-                layer: 1,
-                status: Status::Pass,
-                detail: "unparseable; skipped".to_string(),
-            };
-        }
-    };
+    let doc = svg.doc();
     let mut tiny = 0usize;
     let mut min_seen = f32::INFINITY;
     for node in doc.descendants() {
@@ -339,20 +326,6 @@ mod tests {
                 Status::Pass,
                 "smallest 24.00px x scale 0.500 = 12.00px displayed".to_string()
             )
-        );
-    }
-
-    #[test]
-    fn markdown_unparseable_is_skipped() {
-        let svg = load(Path::new("tests/fixtures/md-valid.svg")).unwrap();
-        let svg = Svg {
-            raw: "<svg".to_string(),
-            ..svg
-        };
-        let r = check_markdown(&svg);
-        assert_eq!(
-            (r.status, r.detail.as_str()),
-            (Status::Pass, "unparseable; skipped")
         );
     }
 

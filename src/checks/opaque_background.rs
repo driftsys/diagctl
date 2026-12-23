@@ -68,7 +68,7 @@ const HARMLESS_KEYWORDS: &[&str] = &[
 /// root `style` attribute is exactly one colour equal to `BACKGROUND`, with no
 /// alpha part, plus only `HARMLESS_KEYWORDS`.
 fn root_css_is_white(raw: &str) -> bool {
-    let Ok(doc) = roxmltree::Document::parse(raw) else {
+    let Ok(doc) = crate::svg::parse_xml(raw) else {
         return false;
     };
     let Some(style) = doc.root_element().attribute("style") else {
