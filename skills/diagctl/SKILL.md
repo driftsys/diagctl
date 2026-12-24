@@ -75,9 +75,9 @@ Always name the target.
   `fillColor=#ffffff;strokeColor=none`, and export with the light theme:
   `drawio -x -f svg --svg-theme light`. In the default export, the rectangle
   becomes dark in dark mode, and `opaque-background` fails. Turn off HTML and
-  word wrap on the labels (`html=0`), and use a font of 12 px or more. In a
-  drawing with containers or several layers, the layout checks can miss a
-  collision: look at the image too.
+  word wrap on the labels (`html=0`), and use a font of 12 px or more. The
+  layout checks do not see collisions with a container, or with a box that has
+  no fill or the sketch style: look at the image too.
 - **No source:** search the repository and its history. If there is none, draw
   the diagram again in D2 or PlantUML, and tell the user that it was redrawn.
 

@@ -228,49 +228,92 @@ mod tests {
         }
     }
 
-    /// Exports of draw.io, which adds an invisible background next to the group
-    /// that holds the drawing. The second has a white rectangle behind it.
+    /// The second export has a white rectangle behind the drawing, and the third
+    /// two layers.
     #[test]
     fn drawio_overlaps_fail() {
-        for name in ["drawio-overlap", "drawio-overlap-background"] {
+        for (name, nodes) in [
+            ("drawio-overlap", 2),
+            ("drawio-overlap-background", 2),
+            ("drawio-overlap-layers", 4),
+        ] {
             let svg = load(Path::new(&format!("tests/fixtures/{name}.svg"))).unwrap();
             let r = check(&svg);
             assert_eq!(r.status, Status::Fail, "{name}");
             assert_eq!(
-                r.detail, "1 overlapping node pair(s) among 2 nodes",
+                r.detail,
+                format!("1 overlapping node pair(s) among {nodes} nodes"),
                 "{name}"
             );
         }
     }
 
-    /// The boxes in `<g>` are found only when the shape next to it is a background
-    /// or paints nothing.
     #[test]
-    fn a_background_does_not_hide_the_drawing_next_to_it() {
-        let drawing = format!(r#"<g>{BOX}<rect x="90" y="10" width="100" height="60"/></g>"#);
-        let all = r#"width="400" height="300""#;
-        for (other, status) in [
-            (format!("<rect {all}/>"), Status::Fail),
-            (format!(r#"<rect {all} fill="none"/>"#), Status::Fail),
-            (format!(r#"<rect {all} fill-opacity="0"/>"#), Status::Fail),
-            (format!(r#"<g opacity="0"><rect {all}/></g>"#), Status::Fail),
-            (format!("<rect {all}/>").repeat(2), Status::Fail),
-            // Another part of the drawing: `<g>` is one unit of several.
+    fn boxes_in_drawio_cells_are_compared() {
+        let cell = |body: &str| format!(r#"<g data-cell-id="a">{body}</g>"#);
+        let rect = |x: u32, w: u32, h: u32| {
+            cell(&format!(
+                r#"<g transform="translate(1,1)"><rect x="{x}" y="10" width="{w}" height="{h}"/></g>"#
+            ))
+        };
+        let (one, over, apart) = (rect(10, 100, 60), rect(90, 100, 60), rect(200, 100, 60));
+        for (body, status) in [
+            (format!("{one}{over}"), Status::Fail),
+            (format!("{one}{apart}"), Status::Pass),
+            // Layers and containers.
+            (format!("{}{}", cell(&one), cell(&over)), Status::Fail),
             (
-                r#"<rect x="200" y="200" width="90" height="60"/>"#.to_string(),
+                format!("{}{}", cell(&(one.clone() + &apart)), rect(120, 60, 60)),
                 Status::Pass,
             ),
+            // A group that is no cell, such as a link, between two cells.
             (
-                r#"<g><rect x="200" y="200" width="90" height="60"/></g>"#.to_string(),
+                format!(
+                    r#"{one}<g transform="translate(-60,0)">{}</g>"#,
+                    rect(150, 100, 60)
+                ),
+                Status::Fail,
+            ),
+            // The box of the first cell is in a group that also holds a cell.
+            (
+                format!(
+                    r#"<g data-cell-id="a"><g>{BOX}<g data-cell-id="b"><path d="M0 0L9 9" fill="none"/></g></g></g>{over}"#
+                ),
+                Status::Fail,
+            ),
+            // One cell with two parts.
+            (
+                cell(
+                    r#"<rect x="10" y="10" width="100" height="60"/><rect x="90" y="20" width="40" height="20"/>"#,
+                ),
+                Status::Pass,
+            ),
+            // A box on the border of the container that holds it.
+            (
+                cell(&format!(
+                    r#"<rect x="50" y="5" width="200" height="80"/>{one}"#
+                )),
                 Status::Pass,
             ),
         ] {
-            for body in [format!("{other}{drawing}"), format!("{drawing}{other}")] {
-                assert_eq!(status_of(&body), status, "{body}");
-            }
-            let nested = format!(r#"<g transform="scale(1)"><g>{other}{drawing}</g></g>"#);
-            assert_eq!(status_of(&nested), status, "{nested}");
+            assert_eq!(status_of(&body), status, "{body}");
         }
+    }
+
+    /// A cell that has an `id` too cannot be marked: the file is still read.
+    #[test]
+    fn a_cell_with_an_id_is_read() {
+        let body = format!(r#"<g id="x" data-cell-id="a">{BOX}</g>"#);
+        assert_eq!(status_of(&body), Status::Pass);
+    }
+
+    /// PlantUML and D2 draw one element from several boxes.
+    #[test]
+    fn the_parts_of_one_element_next_to_a_background_are_not_compared() {
+        let body = format!(
+            r#"<rect width="400" height="300"/><g>{BOX}<rect x="90" y="5" width="40" height="30"/></g>"#
+        );
+        assert_eq!(status_of(&body), Status::Pass);
     }
 
     #[test]

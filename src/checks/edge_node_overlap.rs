@@ -60,6 +60,20 @@ mod tests {
         assert_eq!(r.detail, "1 edge-through-unrelated-node case(s)");
     }
 
+    /// The line crosses the filled container that holds the box.
+    #[test]
+    fn a_line_across_a_drawio_container_passes() {
+        let svg = Svg::parse(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g data-cell-id="1">
+            <g data-cell-id="c"><rect x="100" y="50" width="200" height="200"/>
+            <g data-cell-id="b"><rect x="150" y="150" width="60" height="40"/></g></g>
+            <g data-cell-id="e"><path d="M 10 80 L 390 80" fill="none" stroke="#000"/></g></g></svg>"##
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!(check(&svg).status, Status::Pass);
+    }
+
     use crate::svg::load;
     use std::path::Path;
 

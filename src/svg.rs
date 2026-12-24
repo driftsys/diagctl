@@ -1,4 +1,5 @@
 use crate::scheme::{self, Scheme};
+use std::borrow::Cow;
 use std::path::Path;
 
 pub struct Svg {
@@ -51,7 +52,7 @@ impl Svg {
         let schemes = scheme::schemes(&raw, &doc);
         let tree = |scheme| {
             usvg::Tree::from_str(
-                &scheme::resolve_colours(&raw, scheme),
+                &mark_cells(&scheme::resolve_colours(&raw, scheme), &doc),
                 &usvg::Options::default(),
             )
             .map_err(LoadError::Parse)
@@ -68,6 +69,20 @@ impl Svg {
     pub fn doc(&self) -> roxmltree::Document<'_> {
         parse_xml(&self.raw).expect("load parsed the same text")
     }
+}
+
+/// The start of the id that `Svg::tree` gives to the group of a draw.io cell.
+pub const CELL_ID_PREFIX: &str = "diagctl-cell-";
+
+/// Turns the `data-cell-id` of draw.io into an `id`, because usvg keeps no other
+/// attribute. `raw` is unchanged when an element has both.
+fn mark_cells<'a>(raw: &'a str, doc: &roxmltree::Document) -> Cow<'a, str> {
+    let has_both = |n: roxmltree::Node| n.has_attribute("data-cell-id") && n.has_attribute("id");
+    if !raw.contains(" data-cell-id=\"") || doc.descendants().any(has_both) {
+        return raw.into();
+    }
+    raw.replace(" data-cell-id=\"", &format!(" id=\"{CELL_ID_PREFIX}"))
+        .into()
 }
 
 /// Parses XML that can have a DOCTYPE, which draw.io and Inkscape write.

@@ -51,6 +51,64 @@ fn point_near_any_node(p: seg::Point, nodes: &[BBox]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn detail_of(name: &str) -> String {
+        let path = format!("tests/fixtures/{name}.svg");
+        check(&crate::svg::load(std::path::Path::new(&path)).unwrap()).detail
+    }
+
+    #[test]
+    fn drawio_lines_that_cross_fail() {
+        assert_eq!(
+            detail_of("drawio-crossing"),
+            "1 open-space edge crossing(s)"
+        );
+    }
+
+    /// Lines to a box in a swimlane, to a UML class and across a dashed boundary.
+    #[test]
+    fn drawio_outlines_are_no_lines() {
+        assert_eq!(
+            detail_of("drawio-outlines"),
+            "0 open-space edge crossing(s)"
+        );
+    }
+
+    #[test]
+    fn a_drawio_outline_without_a_close_command_is_no_line() {
+        for (outline, status) in [
+            ("M 10 10 L 110 10 L 110 70 L 10 70 L 10 10", Status::Pass),
+            // The sketch style.
+            (
+                "M 10 10 L 110 12 M 110 10 L 108 70 M 110 70 L 10 69",
+                Status::Pass,
+            ),
+            ("M 10 10 L 110 10 L 110 70 L 10 70", Status::Fail),
+        ] {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+                <g data-cell-id="a"><path d="{outline}" fill="none" stroke="#000"/></g>
+                <g data-cell-id="e"><path d="M 60 40 L 300 40" fill="none" stroke="#000"/></g></svg>"##
+            );
+            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{outline}");
+        }
+    }
+
+    /// The label of a line is a cell in the cell of the line.
+    #[test]
+    fn a_drawio_line_with_a_label_is_a_line() {
+        let line = |d: &str| {
+            format!(
+                r##"<g data-cell-id="e"><path d="{d}" fill="none" stroke="#000"/><g data-cell-id="l"><g/></g></g>"##
+            )
+        };
+        let raw = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{}{}</svg>"#,
+            line("M 10 10 L 200 200"),
+            line("M 10 200 L 200 10")
+        );
+        assert_eq!(check(&Svg::parse(raw).unwrap()).status, Status::Fail);
+    }
     use crate::svg::load;
     use std::path::Path;
 
