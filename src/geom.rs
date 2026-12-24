@@ -53,7 +53,7 @@ impl BBox {
 use crate::svg::Svg;
 use seg::Point;
 use usvg::tiny_skia_path::PathSegment;
-use usvg::{Group, Node};
+use usvg::{Group, Node, Transform};
 
 pub const BG_CANVAS_FRACTION: f32 = 0.95;
 pub const NODE_FILL_FRACTION: f32 = 0.50;
@@ -73,6 +73,14 @@ pub struct Element {
     pub bbox: BBox,
 }
 
+/// The box of an element that paints nothing.
+const NO_BOUNDS: BBox = BBox {
+    x: 0.0,
+    y: 0.0,
+    w: 0.0,
+    h: 0.0,
+};
+
 fn rect_to_bbox(r: usvg::Rect) -> BBox {
     BBox {
         x: r.x(),
@@ -90,64 +98,83 @@ pub fn paints(p: &usvg::Path) -> bool {
             || p.stroke().is_some_and(|s| s.opacity().get() > 0.0))
 }
 
+// In this module `ts` is the absolute transform of the parent group, added up
+// from the group transforms. `abs_transform` and `abs_bounding_box` are not
+// used: usvg 0.45 applies the transform of a `<use>` twice in them.
+
+fn path_bbox(p: &usvg::Path, ts: Transform) -> Option<BBox> {
+    let bounds = if ts.has_skew() {
+        p.data().clone().transform(ts)?.compute_tight_bounds()
+    } else {
+        p.bounding_box().transform(ts)
+    };
+    bounds.map(rect_to_bbox)
+}
+
 /// Bounds of the content of `n` that paints something.
-fn painted_bbox(n: &Node) -> Option<BBox> {
+fn painted_bbox(n: &Node, ts: Transform) -> Option<BBox> {
     match n {
-        Node::Group(g) if g.opacity().get() > 0.0 => g
-            .children()
-            .iter()
-            .filter_map(painted_bbox)
-            .reduce(|a, b| a.union(&b)),
-        Node::Path(p) if paints(p) => Some(rect_to_bbox(p.abs_bounding_box())),
-        Node::Image(i) if i.is_visible() => Some(rect_to_bbox(i.abs_bounding_box())),
-        Node::Text(t) => Some(rect_to_bbox(t.abs_bounding_box())),
+        Node::Group(g) if g.opacity().get() > 0.0 => {
+            let ts = ts.pre_concat(g.transform());
+            g.children()
+                .iter()
+                .filter_map(|c| painted_bbox(c, ts))
+                .reduce(|a, b| a.union(&b))
+        }
+        Node::Path(p) if paints(p) => path_bbox(p, ts),
+        Node::Image(i) if i.is_visible() => i.bounding_box().transform(ts).map(rect_to_bbox),
+        Node::Text(t) => t.bounding_box().transform(ts).map(rect_to_bbox),
         _ => None,
     }
 }
 
 /// Apply `f` to every Path under `n` that paints something (recursing into
 /// groups).
-fn for_each_path(n: &Node, f: &mut impl FnMut(&usvg::Path)) {
+fn for_each_path(n: &Node, ts: Transform, f: &mut impl FnMut(&usvg::Path, Transform)) {
     match n {
-        Node::Path(p) if paints(p) => f(p),
+        Node::Path(p) if paints(p) => f(p, ts),
         Node::Group(g) if g.opacity().get() > 0.0 => {
+            let ts = ts.pre_concat(g.transform());
             for c in g.children() {
-                for_each_path(c, f);
+                for_each_path(c, ts, f);
             }
         }
         _ => {}
     }
 }
 
-/// Descend through trivial single-child wrapper groups to the diagram "content" group.
-fn content_group(root: &Group) -> &Group {
+/// Descend through trivial single-child wrapper groups to the diagram "content"
+/// group. Returns it with its absolute transform.
+fn content_group(root: &Group) -> (&Group, Transform) {
     let mut g = root;
+    let mut ts = root.transform();
     while g.children().len() == 1 {
         match &g.children()[0] {
             Node::Group(inner) => g = inner.as_ref(),
             _ => break,
         }
+        ts = ts.pre_concat(g.transform());
     }
-    g
+    (g, ts)
 }
 
-fn classify(unit: &Node, canvas_area: f32) -> Element {
-    if let Node::Text(t) = unit {
-        return Element {
-            kind: Kind::Label,
-            bbox: rect_to_bbox(t.abs_bounding_box()),
-        };
-    }
-    let Some(bbox) = painted_bbox(unit) else {
+fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
+    let Some(bbox) = painted_bbox(unit, ts) else {
         return Element {
             kind: Kind::Other,
-            bbox: rect_to_bbox(unit.abs_bounding_box()),
+            bbox: NO_BOUNDS,
         };
     };
+    if let Node::Text(_) = unit {
+        return Element {
+            kind: Kind::Label,
+            bbox,
+        };
+    }
     let mut max_filled = 0.0f32;
     let mut has_open_stroke = false;
-    for_each_path(unit, &mut |p| {
-        let a = rect_to_bbox(p.abs_bounding_box()).area();
+    for_each_path(unit, ts, &mut |p, ts| {
+        let a = path_bbox(p, ts).map_or(0.0, |b| b.area());
         if p.fill().is_some() {
             if a > max_filled {
                 max_filled = a;
@@ -171,11 +198,11 @@ fn classify(unit: &Node, canvas_area: f32) -> Element {
 pub fn model(svg: &Svg) -> Vec<Element> {
     let size = svg.tree.size();
     let canvas_area = size.width() * size.height();
-    let content = content_group(svg.tree.root());
+    let (content, ts) = content_group(svg.tree.root());
     content
         .children()
         .iter()
-        .map(|u| classify(u, canvas_area))
+        .map(|u| classify(u, ts, canvas_area))
         .collect()
 }
 
@@ -206,23 +233,27 @@ pub fn nodes(svg: &Svg) -> Vec<BBox> {
         .collect()
 }
 
-/// Bounds of every text under `g`.
-pub fn text_boxes(g: &Group) -> Vec<BBox> {
-    g.children()
-        .iter()
-        .flat_map(|n| match n {
-            Node::Group(g) => text_boxes(g),
-            Node::Text(t) => vec![rect_to_bbox(t.abs_bounding_box())],
-            _ => Vec::new(),
-        })
-        .collect()
+/// Bounds of every text of the tree with the root group `root`.
+pub fn text_boxes(root: &Group) -> Vec<BBox> {
+    fn collect(g: &Group, ts: Transform, out: &mut Vec<BBox>) {
+        let ts = ts.pre_concat(g.transform());
+        for n in g.children() {
+            match n {
+                Node::Group(g) => collect(g, ts, out),
+                Node::Text(t) => out.extend(t.bounding_box().transform(ts).map(rect_to_bbox)),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(root, Transform::default(), &mut out);
+    out
 }
 
-fn path_to_polyline(p: &usvg::Path) -> Vec<Point> {
-    let t = p.abs_transform();
+fn path_to_polyline(p: &usvg::Path, ts: Transform) -> Vec<Point> {
     let map = |x: f32, y: f32| -> Point {
         let mut pts = [usvg::tiny_skia_path::Point::from_xy(x, y)];
-        t.map_points(&mut pts);
+        ts.map_points(&mut pts);
         Point::new(pts[0].x, pts[0].y)
     };
     let mut poly: Vec<Point> = Vec::new();
@@ -260,12 +291,12 @@ fn polyline_length(poly: &[Point]) -> f32 {
 }
 
 /// The connector polyline of an edge unit: its longest `fill=none` stroke path.
-fn edge_polyline(unit: &Node) -> Option<Vec<Point>> {
+fn edge_polyline(unit: &Node, ts: Transform) -> Option<Vec<Point>> {
     let mut best: Option<Vec<Point>> = None;
     let mut best_len = 0.0f32;
-    for_each_path(unit, &mut |p| {
+    for_each_path(unit, ts, &mut |p, ts| {
         if p.fill().is_none() && p.stroke().is_some() {
-            let poly = path_to_polyline(p);
+            let poly = path_to_polyline(p, ts);
             let len = polyline_length(&poly);
             if len > best_len {
                 best_len = len;
@@ -280,11 +311,11 @@ fn edge_polyline(unit: &Node) -> Option<Vec<Point>> {
 pub fn edges(svg: &Svg) -> Vec<Vec<Point>> {
     let size = svg.tree.size();
     let canvas_area = size.width() * size.height();
-    let content = content_group(svg.tree.root());
+    let (content, ts) = content_group(svg.tree.root());
     let mut out = Vec::new();
     for u in content.children() {
-        if classify(u, canvas_area).kind == Kind::Edge {
-            if let Some(poly) = edge_polyline(u) {
+        if classify(u, ts, canvas_area).kind == Kind::Edge {
+            if let Some(poly) = edge_polyline(u, ts) {
                 out.push(poly);
             }
         }
@@ -384,5 +415,66 @@ mod edge_tests {
     fn crossing_fixture_extracts_two_edges() {
         let svg = load(Path::new("tests/fixtures/crossing.svg")).unwrap();
         assert_eq!(edges(&svg).len(), 2, "crossing edge count");
+    }
+}
+
+#[cfg(test)]
+mod use_tests {
+    use super::*;
+
+    /// Node boxes and edges of an image with a box, `body`, and definitions of
+    /// a box `#b` and a line `#l`.
+    fn model_of(body: &str) -> (Vec<BBox>, Vec<Vec<Point>>) {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 300"><defs><rect id="b" width="100" height="60" fill="#eee"/><path id="l" d="M0 0L100 0" fill="none" stroke="#000"/></defs><rect x="300" y="200" width="20" height="20" fill="#eee"/>{body}</svg>"##
+        );
+        let svg = Svg::parse(svg).unwrap();
+        (nodes(&svg), edges(&svg))
+    }
+
+    #[test]
+    fn a_transformed_use_is_at_its_displayed_place() {
+        let rect = r##"<rect width="100" height="60" fill="#eee""##;
+        let line = r##"<path d="M0 0L100 0" fill="none" stroke="#000""##;
+        for ts in [
+            "translate(60 10)",
+            "scale(2)",
+            "rotate(90 50 50)",
+            "translate(100 20) rotate(30) scale(0.5)",
+        ] {
+            for (id, plain) in [("b", rect), ("l", line)] {
+                let used = model_of(&format!(r##"<use xlink:href="#{id}" transform="{ts}"/>"##));
+                let expected = model_of(&format!(r#"{plain} transform="{ts}"/>"#));
+                assert_eq!(used, expected, "{id} {ts}");
+                // The same inside a group, and with a second `<use>` level.
+                let used = model_of(&format!(
+                    r##"<g transform="translate(5 7)"><use xlink:href="#{id}" transform="{ts}"/></g>"##
+                ));
+                let expected = model_of(&format!(
+                    r#"<g transform="translate(5 7)">{plain} transform="{ts}"/></g>"#
+                ));
+                assert_eq!(used, expected, "{id} {ts} in a group");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rotated_shape_has_the_bounds_of_its_outline() {
+        // A diamond of 100 x 100 turned by 45 degrees is a square of 70.7.
+        let (nodes, _) = model_of(
+            r##"<path d="M50 0L100 50L50 100L0 50Z" fill="#eee" transform="rotate(45 50 50)"/>"##,
+        );
+        assert!((nodes[1].w - 70.71).abs() < 0.1, "{nodes:?}");
+    }
+
+    #[test]
+    fn the_transform_of_a_group_around_the_diagram_counts() {
+        let svg = Svg::parse(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g transform="translate(5 7)"><rect width="100" height="60" fill="#eee"/><rect x="200" width="100" height="60" fill="#eee"/></g></svg>"##
+                .to_string(),
+        )
+        .unwrap();
+        let places: Vec<(f32, f32)> = nodes(&svg).iter().map(|n| (n.x, n.y)).collect();
+        assert_eq!(places, [(5.0, 7.0), (205.0, 7.0)]);
     }
 }

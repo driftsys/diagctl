@@ -132,4 +132,16 @@ mod tests {
             Status::Pass
         );
     }
+
+    #[test]
+    fn a_label_in_a_transformed_use_is_at_its_displayed_place() {
+        let status = |x: u32| {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 300"><defs><text id="t" y="40">label</text></defs><use xlink:href="#t" transform="translate({x} 0)"/></svg>"##
+            );
+            check(&Svg::parse(raw).unwrap()).status
+        };
+        assert_eq!(status(250), Status::Pass);
+        assert_eq!(status(395), Status::Fail);
+    }
 }
