@@ -244,7 +244,7 @@ mod tests {
         // On the right, on the left, above and below the box.
         for at in [
             r#"x="250" y="130""#,
-            r#"x="190" y="130" text-anchor="end""#,
+            r#"x="190" y="130" text-anchor="end" font-size="8""#,
             r#"x="100" y="90""#,
             r#"x="100" y="160""#,
         ] {
