@@ -143,16 +143,20 @@ mod tests {
         };
         assert_eq!(status(250), Status::Pass);
         assert_eq!(status(395), Status::Fail);
+    }
 
-        // Nested: shift the inner place by the outer transform, from the
-        // outside in. The label is at x = 20 + 2 * place.
-        let nested = |place: u32| {
+    #[test]
+    fn nested_transforms_place_a_label_from_the_outside_in() {
+        // The label starts at x = 20 + 2 * x and has its baseline at y = 10 + 2 * y.
+        let nested = |x: u32, y: u32| {
             let raw = format!(
-                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g transform="translate(20 0)"><g transform="scale(2)"><g transform="translate({place} 0)"><text y="40">label</text></g></g></g></svg>"##
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g transform="translate(20 10)"><g transform="scale(2)"><g transform="translate({x} {y})"><text>label</text></g></g></g></svg>"##
             );
             check(&Svg::parse(raw).unwrap()).status
         };
-        assert_eq!(nested(140), Status::Pass);
-        assert_eq!(nested(185), Status::Fail);
+        assert_eq!(nested(140, 40), Status::Pass);
+        assert_eq!(nested(185, 40), Status::Fail);
+        assert_eq!(nested(140, 140), Status::Pass);
+        assert_eq!(nested(140, 160), Status::Fail);
     }
 }

@@ -40,14 +40,14 @@ impl BBox {
             h: self.bottom().max(o.bottom()) - y,
         }
     }
-    pub fn intersection(&self, o: &BBox) -> BBox {
+    /// The common part, or `None` when it has no area.
+    pub fn intersection(&self, o: &BBox) -> Option<BBox> {
         let (x, y) = (self.x.max(o.x), self.y.max(o.y));
-        BBox {
-            x,
-            y,
-            w: (self.right().min(o.right()) - x).max(0.0),
-            h: (self.bottom().min(o.bottom()) - y).max(0.0),
-        }
+        let (w, h) = (
+            self.right().min(o.right()) - x,
+            self.bottom().min(o.bottom()) - y,
+        );
+        (w > 0.0 && h > 0.0).then_some(BBox { x, y, w, h })
     }
     pub fn inset(&self, d: f32) -> BBox {
         BBox {
@@ -107,10 +107,10 @@ pub fn paints(p: &usvg::Path) -> bool {
             || p.stroke().is_some_and(|s| s.opacity().get() > 0.0))
 }
 
-// In this module `ts` is the absolute transform of the parent group, added up
-// from the group transforms. `abs_transform` and `abs_bounding_box` are not
-// used: usvg 0.45 applies the transform of a `<use>`, and the placement of an
-// `<image>`, twice in them.
+// Below, `ts` is the absolute transform of the group that holds the element,
+// added up from the group transforms. `abs_transform` and `abs_bounding_box`
+// are not used: usvg 0.45 applies the transform of a `<use>` twice in both, and
+// the placement of an `<image>` twice in `abs_bounding_box`.
 
 fn path_bbox(p: &usvg::Path, ts: Transform) -> Option<BBox> {
     let bounds = if ts.has_skew() {
@@ -121,16 +121,12 @@ fn path_bbox(p: &usvg::Path, ts: Transform) -> Option<BBox> {
     bounds.map(rect_to_bbox)
 }
 
-/// Bounds of the clip of `g` when `g` holds only an image. usvg clips an image
-/// with `preserveAspectRatio="… slice"` this way. `ts` is the transform of `g`.
-fn image_clip(g: &Group, ts: Transform) -> Option<BBox> {
-    let clip = g.clip_path()?;
-    let [Node::Group(inner)] = g.children() else {
-        return None;
-    };
-    match (inner.children(), clip.root().children()) {
-        ([Node::Image(_)], [Node::Path(p)]) => path_bbox(p, ts.pre_concat(clip.transform())),
-        _ => None,
+/// Whether `n` is an image, or a group that holds only an image.
+fn is_image(n: &Node) -> bool {
+    match n {
+        Node::Image(_) => true,
+        Node::Group(g) => matches!(g.children(), [only] if is_image(only)),
+        _ => false,
     }
 }
 
@@ -144,7 +140,18 @@ fn painted_bbox(n: &Node, ts: Transform) -> Option<BBox> {
                 .iter()
                 .filter_map(|c| painted_bbox(c, ts))
                 .reduce(|a, b| a.union(&b))?;
-            Some(image_clip(g, ts).map_or(bbox, |clip| bbox.intersection(&clip)))
+            // An image often shows only a part of its content: usvg adds a clip
+            // for `preserveAspectRatio="… slice"`. Clips of shapes are ignored.
+            let clip = g.clip_path().filter(|_| is_image(n));
+            clip.map_or(Some(bbox), |clip| {
+                let ts = ts.pre_concat(clip.transform());
+                clip.root()
+                    .children()
+                    .iter()
+                    .filter_map(|c| painted_bbox(c, ts))
+                    .reduce(|a, b| a.union(&b))
+                    .and_then(|clip| bbox.intersection(&clip))
+            })
         }
         Node::Path(p) if paints(p) => path_bbox(p, ts),
         Node::Image(i) if i.is_visible() => i.bounding_box().transform(ts).map(rect_to_bbox),
@@ -448,11 +455,11 @@ mod place_tests {
     use super::*;
 
     /// An image that shows `body`, with definitions of a box `#b`, a line `#l`
-    /// and a `<use>` of the box, `#u`. The last box keeps `body` from being the
+    /// a `<use>` of the box, `#u`, and a wide group `#w`. The last box keeps `body` from being the
     /// only child, whose content would be measured one by one.
     fn svg(body: &str) -> Svg {
         Svg::parse(format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 400"><defs><rect id="b" width="100" height="60" fill="#eee"/><path id="l" d="M0 0L100 0" fill="none" stroke="#000"/><use id="u" xlink:href="#b" transform="translate(3 4)"/></defs>{body}<rect x="599" y="399" width="1" height="1" fill="#eee"/></svg>"##
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 400"><defs><rect id="b" width="100" height="60" fill="#eee"/><path id="l" d="M0 0L100 0" fill="none" stroke="#000"/><use id="u" xlink:href="#b" transform="translate(3 4)"/><g id="w"><rect width="100" height="60" fill="#eee"/><path d="M0 60L120 60" fill="none" stroke="#000"/></g></defs>{body}<rect x="599" y="399" width="1" height="1" fill="#eee"/></svg>"##
         ))
         .unwrap()
     }
@@ -544,7 +551,7 @@ mod place_tests {
             assert_eq!(boxes(&body), [[0i32; 4]; 0], "{scale}");
         }
         // Half the size, and more than half of the group is filled.
-        let body = r##"<g transform="scale(0.5)"><rect width="100" height="60" fill="#eee"/><path d="M0 60L120 60" fill="none" stroke="#000"/></g>"##;
+        let body = r##"<use xlink:href="#w" transform="scale(0.5)"/>"##;
         assert_eq!(boxes(body), [[0, 0, 60, 30]]);
     }
 
@@ -554,6 +561,8 @@ mod place_tests {
         let body =
             r##"<path d="M50 0L100 50L50 100L0 50Z" fill="#eee" transform="rotate(45 50 50)"/>"##;
         assert_eq!(boxes(body), [[15, 15, 71, 71]]);
+        let body = r##"<circle cx="50" cy="50" r="50" fill="#eee" transform="rotate(45 50 50)"/>"##;
+        assert_eq!(boxes(body), [[0, 0, 100, 100]]);
     }
 
     /// A group with a box of 100 x 60 at (20 20) and a 400 x 40 image.
@@ -569,18 +578,75 @@ mod place_tests {
         // The image is 40 x 4 and sits in the middle of its 40 x 40 area.
         let body = with_image(r#"x="100" y="50" width="40" height="40""#);
         assert_eq!(boxes(&body), [[20, 20, 120, 60]]);
-        // Moved past the box, it makes the group wider.
         let body = with_image(r#"width="40" height="40" transform="translate(110 50)""#);
         assert_eq!(boxes(&body), [[20, 20, 130, 60]]);
     }
 
     #[test]
+    fn a_hidden_image_does_not_count() {
+        let body = with_image(r#"x="100" y="50" width="40" height="40" visibility="hidden""#);
+        assert_eq!(boxes(&body), [[20, 20, 100, 60]]);
+    }
+
+    #[test]
     fn a_sliced_image_ends_at_its_own_area() {
-        let slice = r#"width="40" height="40" preserveAspectRatio="xMinYMin slice""#;
-        let body = with_image(&format!(r#"x="100" y="30" {slice}"#));
-        assert_eq!(boxes(&body), [[20, 20, 120, 60]]);
-        let body = with_image(&format!(r#"transform="translate(110 30)" {slice}"#));
+        // The image is 400 x 40, cut to 40 x 40 at each side in turn.
+        for align in ["xMinYMin", "xMidYMid", "xMaxYMax"] {
+            let slice = format!(r#"width="40" height="40" preserveAspectRatio="{align} slice""#);
+            let body = with_image(&format!(r#"x="100" y="60" {slice}"#));
+            assert_eq!(boxes(&body), [[20, 20, 120, 80]], "{align}");
+            let body = with_image(&format!(r#"x="0" y="0" {slice}"#));
+            assert_eq!(boxes(&body), [[0, 0, 120, 80]], "{align}");
+            let body = with_image(&format!(r#"transform="translate(110 30)" {slice}"#));
+            assert_eq!(boxes(&body), [[20, 20, 130, 60]], "{align}");
+        }
+        // 40 x 4 in a flat area of 40 x 2: cut at the top and the bottom.
+        let slice = r#"width="40" height="2" preserveAspectRatio="xMidYMid slice""#;
+        let body = with_image(&format!(r#"x="30" y="90" {slice}"#));
+        assert_eq!(boxes(&body), [[20, 20, 100, 72]]);
+        let body = with_image(&format!(r#"x="30" y="10" {slice}"#));
+        assert_eq!(boxes(&body), [[20, 10, 100, 70]]);
+    }
+
+    #[test]
+    fn an_image_ends_at_its_own_clip() {
+        let clipped = |image: &str, clip: &str| {
+            boxes(&format!(
+                r##"<clipPath id="c">{clip}</clipPath>{}"##,
+                with_image(&format!(r##"{image} clip-path="url(#c)""##))
+            ))
+        };
+        let image = r#"x="100" y="30" width="400" height="40""#;
+        let slice = r#"x="100" y="30" width="40" height="40" preserveAspectRatio="xMinYMin slice""#;
+        let rect =
+            |x: u32, width: u32| format!(r#"<rect x="{x}" y="30" width="{width}" height="40"/>"#);
+
+        assert_eq!(clipped(image, &rect(100, 50)), [[20, 20, 130, 60]]);
+        assert_eq!(clipped(slice, &rect(100, 10)), [[20, 20, 100, 60]]);
+        // Two shapes, and a shape with its own transform.
+        let two = rect(100, 10) + &rect(140, 10);
+        assert_eq!(clipped(image, &two), [[20, 20, 130, 60]]);
+        let moved = r#"<rect width="50" height="40" transform="translate(100 30)"/>"#;
+        assert_eq!(clipped(image, moved), [[20, 20, 130, 60]]);
+        // The clip hides the whole image.
+        assert_eq!(clipped(slice, &rect(500, 10)), [[20, 20, 100, 60]]);
+    }
+
+    #[test]
+    fn the_clip_of_a_shape_is_ignored() {
+        let body = r##"<clipPath id="c"><rect width="50" height="60"/></clipPath><rect width="100" height="60" fill="#eee" clip-path="url(#c)"/>"##;
+        assert_eq!(boxes(body), [[0, 0, 100, 60]]);
+    }
+
+    #[test]
+    fn the_clip_of_an_image_has_its_own_transform() {
+        let body = format!(
+            r##"<clipPath id="c" transform="translate(100 30) scale(2)"><rect width="25" height="20"/></clipPath>{}"##,
+            with_image(r##"x="100" y="30" width="400" height="40" clip-path="url(#c)""##)
+        );
         assert_eq!(boxes(&body), [[20, 20, 130, 60]]);
+        let body = format!(r#"<g transform="scale(2)">{body}</g>"#);
+        assert_eq!(boxes(&body), [[40, 40, 260, 120]]);
     }
 
     #[test]
