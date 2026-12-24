@@ -87,8 +87,19 @@ mod tests {
                 line("M 10 100 L 200 100", &label),
                 line("M 100 10 L 100 200", "")
             );
-            let r = check(&Svg::parse(raw).unwrap());
+            let r = check(&Svg::parse(raw.clone()).unwrap());
             assert_eq!(r.status, Status::Fail, "{label}");
+            // The line and its label in a group that is no cell.
+            let raw = raw
+                .replace(r#"<g data-cell-id="e">"#, r#"<g data-cell-id="e"><g>"#)
+                .replacen(
+                    "</g><g data-cell-id=\"e\">",
+                    "</g></g><g data-cell-id=\"e\">",
+                    1,
+                )
+                .replace("</svg>", "</g></svg>");
+            let r = check(&Svg::parse(raw).unwrap());
+            assert_eq!(r.status, Status::Fail, "in a group: {label}");
         }
     }
 

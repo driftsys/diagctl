@@ -293,11 +293,21 @@ mod tests {
         }
     }
 
-    /// A cell that has an `id` too cannot be marked: the file is still read.
+    /// A tool that formats XML can write the attributes in these ways. A cell that
+    /// has an id is not marked, but the others are.
     #[test]
-    fn a_cell_with_an_id_is_read() {
-        let body = format!(r#"<g id="x" data-cell-id="a">{BOX}</g>"#);
-        assert_eq!(status_of(&body), Status::Pass);
+    fn drawio_cells_are_found_in_every_notation() {
+        for a in [
+            r#"data-cell-id="a""#,
+            "\n  data-cell-id='a'\n",
+            r#"class="x" data-cell-id = "a""#,
+        ] {
+            let body = format!(
+                r#"<g id="x" data-cell-id="c"><rect x="200" y="200" width="99" height="60"/></g>
+                <g {a}>{BOX}</g><g {a}><rect x="90" y="10" width="100" height="60"/></g>"#
+            );
+            assert_eq!(status_of(&body), Status::Fail, "{a}");
+        }
     }
 
     #[test]

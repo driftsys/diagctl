@@ -310,6 +310,7 @@ fn collect_cells<'a>(
         let first = out.len();
         let own = collect_cells(inner, ts, canvas_area, out);
         if !is_cell(inner) {
+            parts.extend(own);
             continue;
         }
         let mut element = classify(&own, canvas_area);
