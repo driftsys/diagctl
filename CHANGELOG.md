@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.3.0] (2026-12-23)
+
+### Documentation
+
+- **repo:** correct the README and the release recipe ([#59]) ([abf75ab]),
+  closes [#47]
+
+### Bug Fixes
+
+- **check:** read the light and dark colours of a draw.io export ([#57])
+  ([ab8bb5b]), closes [#49]
+- **check:** read the font size that a text really has ([#55]) ([ca5dc09]),
+  closes [#51]
+- **check:** measure files that have a DOCTYPE ([#52]) ([ad7ee91]), closes [#48]
+- **check:** ignore a shape that paints nothing ([#53]) ([1c0a448])
+
+### Features
+
+- **docs:** add an agent skill for diagctl ([#50]) ([65e1a57])
+
+[0.3.0]: https://github.com/driftsys/diagctl/compare/v0.2.0...v0.3.0
+[abf75ab]: https://github.com/driftsys/diagctl/commit/abf75ab
+[#59]: https://github.com/driftsys/diagctl/issues/59
+[#47]: https://github.com/driftsys/diagctl/issues/47
+[ab8bb5b]: https://github.com/driftsys/diagctl/commit/ab8bb5b
+[#57]: https://github.com/driftsys/diagctl/issues/57
+[#49]: https://github.com/driftsys/diagctl/issues/49
+[ca5dc09]: https://github.com/driftsys/diagctl/commit/ca5dc09
+[#55]: https://github.com/driftsys/diagctl/issues/55
+[#51]: https://github.com/driftsys/diagctl/issues/51
+[ad7ee91]: https://github.com/driftsys/diagctl/commit/ad7ee91
+[#52]: https://github.com/driftsys/diagctl/issues/52
+[#48]: https://github.com/driftsys/diagctl/issues/48
+[1c0a448]: https://github.com/driftsys/diagctl/commit/1c0a448
+[#53]: https://github.com/driftsys/diagctl/issues/53
+[65e1a57]: https://github.com/driftsys/diagctl/commit/65e1a57
+[#50]: https://github.com/driftsys/diagctl/issues/50
+
 ## [0.2.0] (2026-12-22)
 
 ### Documentation
