@@ -351,8 +351,7 @@ cargo run -q -- check tests/fixtures/d2-clean.svg; echo "rc=$?"
 ```
 
 Expected: first prints a
-`FAIL  [L2] edge-node-overlap  1 edge-through-unrelated-node
-case(s)` line,
+`FAIL  [L2] edge-node-overlap  1 edge-through-unrelated-node case(s)` line,
 `rc=1`; second prints all PASS lines including `edge-node-overlap`, `rc=0`.
 
 - [ ] **Step 3: Commit any fmt/clippy fixups**

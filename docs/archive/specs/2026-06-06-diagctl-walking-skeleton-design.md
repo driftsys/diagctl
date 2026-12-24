@@ -131,8 +131,7 @@ tests are the contract.
 ### CI / release
 
 - **CI workflow** (`.github/workflows/ci.yml`): `cargo fmt --check`,
-  `cargo clippy
-  -D warnings`, `cargo test` on a `{macos, ubuntu, windows}`
+  `cargo clippy -D warnings`, `cargo test` on a `{macos, ubuntu, windows}`
   matrix.
 - **Release** via **cargo-dist** (now `dist`): generates
   `.github/workflows/release.yml` building static binaries for macOS (x86_64 +
