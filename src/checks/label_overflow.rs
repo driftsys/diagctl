@@ -132,4 +132,31 @@ mod tests {
             Status::Pass
         );
     }
+
+    #[test]
+    fn a_label_in_a_transformed_use_is_at_its_displayed_place() {
+        let status = |x: u32| {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 300"><defs><text id="t" y="40">label</text></defs><use xlink:href="#t" transform="translate({x} 0)"/></svg>"##
+            );
+            check(&Svg::parse(raw).unwrap()).status
+        };
+        assert_eq!(status(250), Status::Pass);
+        assert_eq!(status(395), Status::Fail);
+    }
+
+    #[test]
+    fn nested_transforms_place_a_label_from_the_outside_in() {
+        // The label starts at x = 20 + 2 * x and has its baseline at y = 10 + 2 * y.
+        let nested = |x: u32, y: u32| {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g transform="translate(20 10)"><g transform="scale(2)"><g transform="translate({x} {y})"><text>label</text></g></g></g></svg>"##
+            );
+            check(&Svg::parse(raw).unwrap()).status
+        };
+        assert_eq!(nested(140, 40), Status::Pass);
+        assert_eq!(nested(185, 40), Status::Fail);
+        assert_eq!(nested(140, 140), Status::Pass);
+        assert_eq!(nested(140, 160), Status::Fail);
+    }
 }

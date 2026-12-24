@@ -40,6 +40,15 @@ impl BBox {
             h: self.bottom().max(o.bottom()) - y,
         }
     }
+    /// The common part, or `None` when it has no area.
+    pub fn intersection(&self, o: &BBox) -> Option<BBox> {
+        let (x, y) = (self.x.max(o.x), self.y.max(o.y));
+        let (w, h) = (
+            self.right().min(o.right()) - x,
+            self.bottom().min(o.bottom()) - y,
+        );
+        (w > 0.0 && h > 0.0).then_some(BBox { x, y, w, h })
+    }
     pub fn inset(&self, d: f32) -> BBox {
         BBox {
             x: self.x + d,
@@ -53,7 +62,7 @@ impl BBox {
 use crate::svg::Svg;
 use seg::Point;
 use usvg::tiny_skia_path::PathSegment;
-use usvg::{Group, Node};
+use usvg::{Group, Node, Transform};
 
 pub const BG_CANVAS_FRACTION: f32 = 0.95;
 pub const NODE_FILL_FRACTION: f32 = 0.50;
@@ -73,6 +82,14 @@ pub struct Element {
     pub bbox: BBox,
 }
 
+/// The box of an element that paints nothing.
+const NO_BOUNDS: BBox = BBox {
+    x: 0.0,
+    y: 0.0,
+    w: 0.0,
+    h: 0.0,
+};
+
 fn rect_to_bbox(r: usvg::Rect) -> BBox {
     BBox {
         x: r.x(),
@@ -90,64 +107,108 @@ pub fn paints(p: &usvg::Path) -> bool {
             || p.stroke().is_some_and(|s| s.opacity().get() > 0.0))
 }
 
-/// Bounds of the content of `n` that paints something.
-fn painted_bbox(n: &Node) -> Option<BBox> {
+// Below, `ts` is the absolute transform of the group that holds the element,
+// added up from the group transforms. `abs_transform` and `abs_bounding_box`
+// are not used: usvg 0.45 applies the transform of a `<use>` twice in both, and
+// the placement of an `<image>` twice in `abs_bounding_box`.
+
+fn path_bbox(p: &usvg::Path, ts: Transform) -> Option<BBox> {
+    let bounds = if ts.has_skew() {
+        p.data().clone().transform(ts)?.compute_tight_bounds()
+    } else {
+        p.bounding_box().transform(ts)
+    };
+    bounds.map(rect_to_bbox)
+}
+
+/// Whether `n` is an image, or a group that holds only an image.
+fn is_image(n: &Node) -> bool {
     match n {
-        Node::Group(g) if g.opacity().get() > 0.0 => g
-            .children()
-            .iter()
-            .filter_map(painted_bbox)
-            .reduce(|a, b| a.union(&b)),
-        Node::Path(p) if paints(p) => Some(rect_to_bbox(p.abs_bounding_box())),
-        Node::Image(i) if i.is_visible() => Some(rect_to_bbox(i.abs_bounding_box())),
-        Node::Text(t) => Some(rect_to_bbox(t.abs_bounding_box())),
+        Node::Image(_) => true,
+        Node::Group(g) => matches!(g.children(), [only] if is_image(only)),
+        _ => false,
+    }
+}
+
+/// Bounds of the children of `g` that paint something. `ts` is the absolute
+/// transform of `g` itself.
+fn painted_union(g: &Group, ts: Transform) -> Option<BBox> {
+    g.children()
+        .iter()
+        .filter_map(|c| painted_bbox(c, ts))
+        .reduce(|a, b| a.union(&b))
+}
+
+/// Bounds of the content of `n` that paints something.
+fn painted_bbox(n: &Node, ts: Transform) -> Option<BBox> {
+    match n {
+        Node::Group(g) if g.opacity().get() > 0.0 => {
+            let ts = ts.pre_concat(g.transform());
+            let mut bbox = painted_union(g, ts)?;
+            // An image often shows only a part of its content: usvg adds a clip
+            // for `preserveAspectRatio="… slice"`. Clips of shapes are ignored.
+            let mut clip = g.clip_path().filter(|_| is_image(n));
+            while let Some(c) = clip {
+                let area = painted_union(c.root(), ts.pre_concat(c.transform()))?;
+                bbox = bbox.intersection(&area)?;
+                clip = c.clip_path();
+            }
+            Some(bbox)
+        }
+        Node::Path(p) if paints(p) => path_bbox(p, ts),
+        Node::Image(i) if i.is_visible() => i.bounding_box().transform(ts).map(rect_to_bbox),
+        Node::Text(t) => t.bounding_box().transform(ts).map(rect_to_bbox),
         _ => None,
     }
 }
 
 /// Apply `f` to every Path under `n` that paints something (recursing into
 /// groups).
-fn for_each_path(n: &Node, f: &mut impl FnMut(&usvg::Path)) {
+fn for_each_path(n: &Node, ts: Transform, f: &mut impl FnMut(&usvg::Path, Transform)) {
     match n {
-        Node::Path(p) if paints(p) => f(p),
+        Node::Path(p) if paints(p) => f(p, ts),
         Node::Group(g) if g.opacity().get() > 0.0 => {
+            let ts = ts.pre_concat(g.transform());
             for c in g.children() {
-                for_each_path(c, f);
+                for_each_path(c, ts, f);
             }
         }
         _ => {}
     }
 }
 
-/// Descend through trivial single-child wrapper groups to the diagram "content" group.
-fn content_group(root: &Group) -> &Group {
+/// Descend through trivial single-child wrapper groups to the diagram "content"
+/// group. Returns it with its absolute transform.
+fn content_group(root: &Group) -> (&Group, Transform) {
     let mut g = root;
+    let mut ts = root.transform();
     while g.children().len() == 1 {
         match &g.children()[0] {
             Node::Group(inner) => g = inner.as_ref(),
             _ => break,
         }
+        ts = ts.pre_concat(g.transform());
     }
-    g
+    (g, ts)
 }
 
-fn classify(unit: &Node, canvas_area: f32) -> Element {
-    if let Node::Text(t) = unit {
-        return Element {
-            kind: Kind::Label,
-            bbox: rect_to_bbox(t.abs_bounding_box()),
-        };
-    }
-    let Some(bbox) = painted_bbox(unit) else {
+fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
+    let Some(bbox) = painted_bbox(unit, ts) else {
         return Element {
             kind: Kind::Other,
-            bbox: rect_to_bbox(unit.abs_bounding_box()),
+            bbox: NO_BOUNDS,
         };
     };
+    if let Node::Text(_) = unit {
+        return Element {
+            kind: Kind::Label,
+            bbox,
+        };
+    }
     let mut max_filled = 0.0f32;
     let mut has_open_stroke = false;
-    for_each_path(unit, &mut |p| {
-        let a = rect_to_bbox(p.abs_bounding_box()).area();
+    for_each_path(unit, ts, &mut |p, ts| {
+        let a = path_bbox(p, ts).map_or(0.0, |b| b.area());
         if p.fill().is_some() {
             if a > max_filled {
                 max_filled = a;
@@ -171,11 +232,11 @@ fn classify(unit: &Node, canvas_area: f32) -> Element {
 pub fn model(svg: &Svg) -> Vec<Element> {
     let size = svg.tree.size();
     let canvas_area = size.width() * size.height();
-    let content = content_group(svg.tree.root());
+    let (content, ts) = content_group(svg.tree.root());
     content
         .children()
         .iter()
-        .map(|u| classify(u, canvas_area))
+        .map(|u| classify(u, ts, canvas_area))
         .collect()
 }
 
@@ -206,23 +267,27 @@ pub fn nodes(svg: &Svg) -> Vec<BBox> {
         .collect()
 }
 
-/// Bounds of every text under `g`.
-pub fn text_boxes(g: &Group) -> Vec<BBox> {
-    g.children()
-        .iter()
-        .flat_map(|n| match n {
-            Node::Group(g) => text_boxes(g),
-            Node::Text(t) => vec![rect_to_bbox(t.abs_bounding_box())],
-            _ => Vec::new(),
-        })
-        .collect()
+/// Bounds of every text of the tree with the root group `root`.
+pub fn text_boxes(root: &Group) -> Vec<BBox> {
+    fn collect(g: &Group, ts: Transform, out: &mut Vec<BBox>) {
+        let ts = ts.pre_concat(g.transform());
+        for n in g.children() {
+            match n {
+                Node::Group(g) => collect(g, ts, out),
+                Node::Text(t) => out.extend(t.bounding_box().transform(ts).map(rect_to_bbox)),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(root, Transform::default(), &mut out);
+    out
 }
 
-fn path_to_polyline(p: &usvg::Path) -> Vec<Point> {
-    let t = p.abs_transform();
+fn path_to_polyline(p: &usvg::Path, ts: Transform) -> Vec<Point> {
     let map = |x: f32, y: f32| -> Point {
         let mut pts = [usvg::tiny_skia_path::Point::from_xy(x, y)];
-        t.map_points(&mut pts);
+        ts.map_points(&mut pts);
         Point::new(pts[0].x, pts[0].y)
     };
     let mut poly: Vec<Point> = Vec::new();
@@ -260,12 +325,12 @@ fn polyline_length(poly: &[Point]) -> f32 {
 }
 
 /// The connector polyline of an edge unit: its longest `fill=none` stroke path.
-fn edge_polyline(unit: &Node) -> Option<Vec<Point>> {
+fn edge_polyline(unit: &Node, ts: Transform) -> Option<Vec<Point>> {
     let mut best: Option<Vec<Point>> = None;
     let mut best_len = 0.0f32;
-    for_each_path(unit, &mut |p| {
+    for_each_path(unit, ts, &mut |p, ts| {
         if p.fill().is_none() && p.stroke().is_some() {
-            let poly = path_to_polyline(p);
+            let poly = path_to_polyline(p, ts);
             let len = polyline_length(&poly);
             if len > best_len {
                 best_len = len;
@@ -280,11 +345,11 @@ fn edge_polyline(unit: &Node) -> Option<Vec<Point>> {
 pub fn edges(svg: &Svg) -> Vec<Vec<Point>> {
     let size = svg.tree.size();
     let canvas_area = size.width() * size.height();
-    let content = content_group(svg.tree.root());
+    let (content, ts) = content_group(svg.tree.root());
     let mut out = Vec::new();
     for u in content.children() {
-        if classify(u, canvas_area).kind == Kind::Edge {
-            if let Some(poly) = edge_polyline(u) {
+        if classify(u, ts, canvas_area).kind == Kind::Edge {
+            if let Some(poly) = edge_polyline(u, ts) {
                 out.push(poly);
             }
         }
@@ -384,5 +449,225 @@ mod edge_tests {
     fn crossing_fixture_extracts_two_edges() {
         let svg = load(Path::new("tests/fixtures/crossing.svg")).unwrap();
         assert_eq!(edges(&svg).len(), 2, "crossing edge count");
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    /// An image that shows `body`, with definitions of a box `#b`, a line `#l`
+    /// a `<use>` of the box, `#u`, and a wide group `#w`. The last box keeps `body` from being the
+    /// only child, whose content would be measured one by one.
+    fn svg(body: &str) -> Svg {
+        Svg::parse(format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 400"><defs><rect id="b" width="100" height="60" fill="#eee"/><path id="l" d="M0 0L100 0" fill="none" stroke="#000"/><use id="u" xlink:href="#b" transform="translate(3 4)"/><g id="w"><rect width="100" height="60" fill="#eee"/><path d="M0 60L120 60" fill="none" stroke="#000"/></g></defs>{body}<rect x="599" y="399" width="1" height="1" fill="#eee"/></svg>"##
+        ))
+        .unwrap()
+    }
+
+    fn boxes(body: &str) -> Vec<[i32; 4]> {
+        let round = |n: &BBox| [n.x, n.y, n.w, n.h].map(|v| v.round() as i32);
+        let mut boxes: Vec<[i32; 4]> = nodes(&svg(body)).iter().map(round).collect();
+        assert_eq!(boxes.pop(), Some([599, 399, 1, 1]));
+        boxes
+    }
+
+    fn lines(body: &str) -> Vec<Vec<[i32; 2]>> {
+        let round = |p: &Point| [p.x.round() as i32, p.y.round() as i32];
+        edges(&svg(body))
+            .iter()
+            .map(|line| line.iter().map(round).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_transformed_use_is_at_its_displayed_place() {
+        // (transform, box, line)
+        let cases = [
+            ("translate(60 10)", [60, 10, 100, 60], [[60, 10], [160, 10]]),
+            (
+                "translate(5 7) scale(2)",
+                [5, 7, 200, 120],
+                [[5, 7], [205, 7]],
+            ),
+            (
+                "scale(2) translate(5 7)",
+                [10, 14, 200, 120],
+                [[10, 14], [210, 14]],
+            ),
+            (
+                "translate(200 50) rotate(90)",
+                [140, 50, 60, 100],
+                [[200, 50], [200, 150]],
+            ),
+        ];
+        for (ts, rect, line) in cases {
+            let one = |id: &str| format!(r##"<use xlink:href="#{id}" transform="{ts}"/>"##);
+            assert_eq!(boxes(&one("b")), [rect], "{ts}");
+            assert_eq!(lines(&one("l")), [line], "{ts}");
+        }
+    }
+
+    #[test]
+    fn nested_transforms_are_combined_from_the_outside_in() {
+        let nested = |id: &str| {
+            format!(
+                r##"<g transform="translate(5 7)"><g transform="scale(2)"><use xlink:href="#{id}" transform="translate(10 20)"/></g></g>"##
+            )
+        };
+        assert_eq!(boxes(&nested("b")), [[25, 47, 200, 120]]);
+        assert_eq!(lines(&nested("l")), [[[25, 47], [225, 47]]]);
+        // A `<use>` of a `<use>`: (3 4) inside (10 20).
+        assert_eq!(boxes(&nested("u")), [[31, 55, 200, 120]]);
+    }
+
+    #[test]
+    fn the_transforms_of_groups_around_the_diagram_count() {
+        let svg = Svg::parse(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="1000 1000 600 400"><g transform="translate(1005 1007)"><g transform="scale(2)"><rect width="100" height="60" fill="#eee"/><path d="M0 80L50 80" fill="none" stroke="#000"/></g></g></svg>"##
+                .to_string(),
+        )
+        .unwrap();
+        let expected = BBox {
+            x: 5.0,
+            y: 7.0,
+            w: 200.0,
+            h: 120.0,
+        };
+        assert_eq!(nodes(&svg), [expected]);
+        assert_eq!(
+            edges(&svg),
+            [[Point::new(5.0, 167.0), Point::new(105.0, 167.0)]]
+        );
+    }
+
+    #[test]
+    fn the_fill_of_a_scaled_shape_is_compared_at_its_displayed_size() {
+        // A filled box of 100 x 60 beside an open line that is four times as
+        // wide: less than half of the group is filled, whatever its scale.
+        for scale in ["0.5", "1"] {
+            let body = format!(
+                r##"<g transform="scale({scale})"><rect width="100" height="60" fill="#eee"/><path d="M0 60L400 60" fill="none" stroke="#000"/></g>"##
+            );
+            assert_eq!(boxes(&body), [[0i32; 4]; 0], "{scale}");
+        }
+        // Half the size, and more than half of the group is filled.
+        let body = r##"<use xlink:href="#w" transform="scale(0.5)"/>"##;
+        assert_eq!(boxes(body), [[0, 0, 60, 30]]);
+    }
+
+    #[test]
+    fn a_rotated_shape_has_the_bounds_of_its_outline() {
+        // A diamond of 100 x 100 turned by 45 degrees is a square of 70.7.
+        let body =
+            r##"<path d="M50 0L100 50L50 100L0 50Z" fill="#eee" transform="rotate(45 50 50)"/>"##;
+        assert_eq!(boxes(body), [[15, 15, 71, 71]]);
+        let body = r##"<circle cx="50" cy="50" r="50" fill="#eee" transform="rotate(45 50 50)"/>"##;
+        assert_eq!(boxes(body), [[0, 0, 100, 100]]);
+    }
+
+    /// A group with a box of 100 x 60 at (20 20) and a 400 x 40 image.
+    fn with_image(image: &str) -> String {
+        const HREF: &str = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MDAiIGhlaWdodD0iNDAiPjxyZWN0IHdpZHRoPSI0MDAiIGhlaWdodD0iNDAiIGZpbGw9InJlZCIvPjwvc3ZnPg==";
+        format!(
+            r##"<g><rect x="20" y="20" width="100" height="60" fill="#eee"/><image {image} xlink:href="{HREF}"/></g>"##
+        )
+    }
+
+    #[test]
+    fn an_image_is_at_its_displayed_place() {
+        // The image is 40 x 4 and sits in the middle of its 40 x 40 area.
+        let body = with_image(r#"x="100" y="50" width="40" height="40""#);
+        assert_eq!(boxes(&body), [[20, 20, 120, 60]]);
+        let body = with_image(r#"width="40" height="40" transform="translate(110 50)""#);
+        assert_eq!(boxes(&body), [[20, 20, 130, 60]]);
+    }
+
+    #[test]
+    fn a_hidden_image_does_not_count() {
+        let body = with_image(r#"x="100" y="50" width="40" height="40" visibility="hidden""#);
+        assert_eq!(boxes(&body), [[20, 20, 100, 60]]);
+    }
+
+    #[test]
+    fn a_sliced_image_ends_at_its_own_area() {
+        // The image is 400 x 40, cut to 40 x 40 at each side in turn.
+        for align in ["xMinYMin", "xMidYMid", "xMaxYMax"] {
+            let slice = format!(r#"width="40" height="40" preserveAspectRatio="{align} slice""#);
+            let body = with_image(&format!(r#"x="100" y="60" {slice}"#));
+            assert_eq!(boxes(&body), [[20, 20, 120, 80]], "{align}");
+            let body = with_image(&format!(r#"x="0" y="0" {slice}"#));
+            assert_eq!(boxes(&body), [[0, 0, 120, 80]], "{align}");
+            let body = with_image(&format!(r#"transform="translate(110 30)" {slice}"#));
+            assert_eq!(boxes(&body), [[20, 20, 130, 60]], "{align}");
+        }
+        // 40 x 4 in a flat area of 40 x 2: cut at the top and the bottom.
+        let slice = r#"width="40" height="2" preserveAspectRatio="xMidYMid slice""#;
+        let body = with_image(&format!(r#"x="30" y="90" {slice}"#));
+        assert_eq!(boxes(&body), [[20, 20, 100, 72]]);
+        let body = with_image(&format!(r#"x="30" y="10" {slice}"#));
+        assert_eq!(boxes(&body), [[20, 10, 100, 70]]);
+    }
+
+    #[test]
+    fn an_image_ends_at_its_own_clip() {
+        let clipped = |image: &str, clip: &str| {
+            boxes(&format!(
+                r##"<clipPath id="c">{clip}</clipPath>{}"##,
+                with_image(&format!(r##"{image} clip-path="url(#c)""##))
+            ))
+        };
+        let image = r#"x="100" y="30" width="400" height="40""#;
+        let slice = r#"x="100" y="30" width="40" height="40" preserveAspectRatio="xMinYMin slice""#;
+        let rect =
+            |x: u32, width: u32| format!(r#"<rect x="{x}" y="30" width="{width}" height="40"/>"#);
+
+        assert_eq!(clipped(image, &rect(100, 50)), [[20, 20, 130, 60]]);
+        assert_eq!(clipped(slice, &rect(100, 10)), [[20, 20, 100, 60]]);
+        // Two shapes, and a shape with its own transform.
+        let two = rect(100, 10) + &rect(140, 10);
+        assert_eq!(clipped(image, &two), [[20, 20, 130, 60]]);
+        let moved = r#"<rect width="50" height="40" transform="translate(100 30)"/>"#;
+        assert_eq!(clipped(image, moved), [[20, 20, 130, 60]]);
+        // The clip hides the whole image.
+        assert_eq!(clipped(slice, &rect(500, 10)), [[20, 20, 100, 60]]);
+    }
+
+    #[test]
+    fn a_clip_that_has_a_clip_ends_at_both() {
+        // The transform of the first clip does not move the second one.
+        let shown = |second_x: u32| {
+            boxes(&format!(
+                r##"<clipPath id="d"><rect x="{second_x}" y="30" width="20" height="40"/></clipPath><clipPath id="c" transform="translate(100 0)" clip-path="url(#d)"><rect y="30" width="400" height="40"/></clipPath>{}"##,
+                with_image(r##"x="100" y="30" width="400" height="40" clip-path="url(#c)""##)
+            ))
+        };
+        assert_eq!(shown(120), [[20, 20, 120, 60]]);
+        // Outside the first clip: the image is hidden.
+        assert_eq!(shown(20), [[20, 20, 100, 60]]);
+    }
+
+    #[test]
+    fn the_clip_of_a_shape_is_ignored() {
+        let body = r##"<clipPath id="c"><rect width="50" height="60"/></clipPath><rect width="100" height="60" fill="#eee" clip-path="url(#c)"/>"##;
+        assert_eq!(boxes(body), [[0, 0, 100, 60]]);
+    }
+
+    #[test]
+    fn the_clip_of_an_image_has_its_own_transform() {
+        let body = format!(
+            r##"<clipPath id="c" transform="translate(100 30) scale(2)"><rect width="25" height="20"/></clipPath>{}"##,
+            with_image(r##"x="100" y="30" width="400" height="40" clip-path="url(#c)""##)
+        );
+        assert_eq!(boxes(&body), [[20, 20, 130, 60]]);
+        let body = format!(r#"<g transform="scale(2)">{body}</g>"#);
+        assert_eq!(boxes(&body), [[40, 40, 260, 120]]);
+    }
+
+    #[test]
+    fn a_shape_that_paints_nothing_is_no_node() {
+        let body = r#"<rect width="100" height="60" fill="red" fill-opacity="0"/>"#;
+        assert_eq!(boxes(body), [[0i32; 4]; 0]);
     }
 }
