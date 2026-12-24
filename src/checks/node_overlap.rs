@@ -69,13 +69,15 @@ mod tests {
         assert_eq!(r.detail, "4 node(s), no overlapping pairs");
     }
 
-    /// PlantUML draws each activation bar twice (not with teoz). Nested bars, notes and frames
-    /// overlap the bars on purpose.
+    /// Nested bars, notes and frames overlap the activation bars on purpose, and the
+    /// label of a divider overlaps its strip.
     #[test]
-    fn plantuml_activation_bars_pass() {
+    fn plantuml_bars_and_dividers_pass() {
         for (name, nodes) in [
             ("plantuml-activation", 4),
-            ("plantuml-activation-frames", 10),
+            ("plantuml-activation-frames", 9),
+            ("plantuml-activation-teoz", 4),
+            ("plantuml-divider", 5),
         ] {
             let svg = load(Path::new(&format!("tests/fixtures/{name}.svg"))).unwrap();
             let r = check(&svg);
@@ -84,6 +86,22 @@ mod tests {
                 format!("{nodes} node(s), no overlapping pairs"),
                 "{name}"
             );
+        }
+    }
+
+    /// The place makes the width of the box inexact in `f32`.
+    #[test]
+    fn a_box_of_up_to_10_px_is_a_decoration() {
+        for (size, status) in [
+            (r#"width="10" height="60""#, Status::Pass),
+            (r#"width="60" height="10""#, Status::Pass),
+            (r#"width="10.5" height="60""#, Status::Fail),
+            (r#"width="60" height="10.5""#, Status::Fail),
+        ] {
+            let body = format!(
+                r#"{BOX}<rect x="54.505" y="65" {size}/><rect x="200" y="200" width="99" height="60"/>"#
+            );
+            assert_eq!(status_of(&body), status, "{size}");
         }
     }
 

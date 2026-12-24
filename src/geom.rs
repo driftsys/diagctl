@@ -66,6 +66,10 @@ use usvg::{Group, Node, Transform};
 
 pub const BG_CANVAS_FRACTION: f32 = 0.95;
 pub const NODE_FILL_FRACTION: f32 = 0.50;
+/// A box that is not wider or not higher than this is a decoration: no label fits
+/// in it. PlantUML draws activation bars 10 px wide and dividers 3 px high.
+pub const DECORATION_PX: f32 = 10.0;
+const ROUNDING_PX: f32 = 0.01;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -332,7 +336,7 @@ pub fn model(svg: &Svg) -> Vec<Element> {
     units(svg).into_iter().map(|(_, e)| e).collect()
 }
 
-/// Boxes of the nodes. A box that is drawn more than once at the same place is
+/// Boxes of the nodes, without thin decorations. A box that is drawn more than once at the same place is
 /// left out when no text lies wholly inside it: PlantUML draws an activation bar
 /// this way (not with `!pragma teoz`), and messages, notes, frames and nested
 /// bars cross the bars on purpose. Text is measured with the bundled font, and
@@ -342,6 +346,7 @@ pub fn nodes(svg: &Svg) -> Vec<BBox> {
         .into_iter()
         .filter(|e| e.kind == Kind::Node)
         .map(|e| e.bbox)
+        .filter(|b| b.w.min(b.h) > DECORATION_PX + ROUNDING_PX)
         .collect();
     let twice = |n: &BBox| nodes.iter().filter(|o| *o == n).count() > 1;
     if !nodes.iter().any(twice) {
@@ -546,7 +551,7 @@ mod place_tests {
     /// only child, whose content would be measured one by one.
     fn svg(body: &str) -> Svg {
         Svg::parse(format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 400"><defs><rect id="b" width="100" height="60" fill="#eee"/><path id="l" d="M0 0L100 0" fill="none" stroke="#000"/><use id="u" xlink:href="#b" transform="translate(3 4)"/><g id="w"><rect width="100" height="60" fill="#eee"/><path d="M0 60L120 60" fill="none" stroke="#000"/></g></defs>{body}<rect x="599" y="399" width="1" height="1" fill="#eee"/></svg>"##
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 400"><defs><rect id="b" width="100" height="60" fill="#eee"/><path id="l" d="M0 0L100 0" fill="none" stroke="#000"/><use id="u" xlink:href="#b" transform="translate(3 4)"/><g id="w"><rect width="100" height="60" fill="#eee"/><path d="M0 60L120 60" fill="none" stroke="#000"/></g></defs>{body}<rect x="580" y="380" width="20" height="20" fill="#eee"/></svg>"##
         ))
         .unwrap()
     }
@@ -554,7 +559,7 @@ mod place_tests {
     fn boxes(body: &str) -> Vec<[i32; 4]> {
         let round = |n: &BBox| [n.x, n.y, n.w, n.h].map(|v| v.round() as i32);
         let mut boxes: Vec<[i32; 4]> = nodes(&svg(body)).iter().map(round).collect();
-        assert_eq!(boxes.pop(), Some([599, 399, 1, 1]));
+        assert_eq!(boxes.pop(), Some([580, 380, 20, 20]));
         boxes
     }
 
