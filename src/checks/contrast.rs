@@ -268,6 +268,15 @@ mod tests {
     }
 
     #[test]
+    fn the_transforms_of_all_parent_groups_count() {
+        let raw = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><g transform="scale(2)"><g transform="scale(2)"><rect width="100" height="50"/></g></g><path d="M0 190H400" stroke="#000"/></svg>"##;
+        assert_eq!(
+            check(&Svg::parse(raw.to_string()).unwrap()).status,
+            Status::Fail
+        );
+    }
+
+    #[test]
     fn low_contrast_fails() {
         let svg = load(Path::new("tests/fixtures/low-contrast.svg")).unwrap();
         let r = check(&svg);

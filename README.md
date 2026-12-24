@@ -59,9 +59,10 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   embedded metrics font, so the results are the same on every platform.
   `min-font-size` does not read HTML labels (`<foreignObject>`), text in an
   embedded image, or a size that uses `var()`, `calc()`, `rem` or a `@media`
-  rule. Two positions are wrong, because `usvg` computes them wrongly: the
-  content of a nested `<svg>` with a `transform`, and an image whose root has no
-  `viewBox`, `width` and `height`.
+  rule. `usvg` computes some positions wrongly, so results can be wrong for a
+  nested `<svg>` with a `transform`, for a `<use>` with a `transform` and a
+  `clip-path` that shows a `<symbol>` with visible overflow, and for a `<use>`
+  with a `transform` when the root has no `viewBox`, `width` and `height`.
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and

@@ -263,7 +263,8 @@ fn first_painted(
 }
 
 /// True when `clip` is one rectangle that covers the image. `ts` is the absolute
-/// transform of the group that has the clip.
+/// transform of the group that has the clip. The README names the cases in which
+/// usvg gives a wrong one.
 fn clip_covers(clip: &usvg::ClipPath, ts: Transform, size: Size) -> bool {
     if clip.clip_path().is_some() {
         return false;
@@ -392,6 +393,17 @@ mod tests {
             ),
             (
                 r##"<rect x="-5" y="-5" width="210" height="110" fill="#ffffff"/>"##,
+                Status::Pass,
+                "opaque",
+            ),
+            // The transforms of all parent groups count, also for a clip.
+            (
+                r##"<g transform="scale(2)"><g transform="scale(2)"><rect width="50" height="25" fill="#fff"/></g></g>"##,
+                Status::Pass,
+                "opaque",
+            ),
+            (
+                r##"<clipPath id="c"><rect width="100" height="50"/></clipPath><g transform="scale(2)" clip-path="url(#c)"><rect width="100" height="50" fill="#fff"/></g>"##,
                 Status::Pass,
                 "opaque",
             ),
@@ -636,6 +648,13 @@ mod tests {
             tree(r##"<rect width="300" height="200" fill="#fff"/>"##),
             Status::Fail
         );
+    }
+
+    #[test]
+    fn a_stylesheet_background_covers_a_scaled_image() {
+        let raw = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" width="800" height="400"><style>svg{background-color:#fff}</style></svg>"##;
+        let tree = usvg::Tree::from_str(raw, &usvg::Options::default()).unwrap();
+        assert_eq!(evaluate(&tree).0, Status::Pass);
     }
 
     #[test]
