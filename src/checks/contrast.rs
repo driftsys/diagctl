@@ -1,9 +1,10 @@
 use crate::checks::opaque_background::root_css_is_white;
 use crate::checks::{CheckResult, Status};
 use crate::color;
+use crate::geom::path_bbox;
 use crate::scheme::{resolve_colours, Scheme};
 use crate::svg::Svg;
-use usvg::{Group, Node, Paint};
+use usvg::{Group, Node, Paint, Transform};
 
 pub const MIN_CONTRAST: f32 = 3.0;
 
@@ -51,7 +52,7 @@ fn measure(svg: &Svg, tree: &usvg::Tree, scheme: Scheme) -> (usize, f32) {
         Scheme::Dark if !root_css_is_white(&resolve_colours(&svg.raw, scheme)) => DARK_PAGE,
         _ => (255, 255, 255),
     };
-    let bg = background_color(tree.root(), canvas_area).unwrap_or(page);
+    let bg = background_color(tree.root(), Transform::default(), canvas_area).unwrap_or(page);
     let bg_lum = color::relative_luminance(bg.0, bg.1, bg.2);
 
     let mut strokes = Vec::new();
@@ -92,21 +93,21 @@ fn collect_strokes(g: &Group, out: &mut Vec<(u8, u8, u8)>) {
     }
 }
 
-fn background_color(g: &Group, canvas_area: f32) -> Option<(u8, u8, u8)> {
+/// `ts` is the absolute transform of the parent of `g`. The absolute positions of
+/// usvg are not used (see `geom`).
+fn background_color(g: &Group, ts: Transform, canvas_area: f32) -> Option<(u8, u8, u8)> {
+    let ts = ts.pre_concat(g.transform());
     for n in g.children() {
         match n {
             Node::Group(gg) => {
-                if let Some(c) = background_color(gg, canvas_area) {
+                if let Some(c) = background_color(gg, ts, canvas_area) {
                     return Some(c);
                 }
             }
-            Node::Path(p) => {
-                let b = p.abs_bounding_box();
-                if b.width() * b.height() >= 0.95 * canvas_area {
-                    let fill = p.fill().filter(|f| f.opacity().get() > 0.0);
-                    if let Some(c) = fill.and_then(|f| rgb(f.paint())) {
-                        return Some(c);
-                    }
+            Node::Path(p) if path_bbox(p, ts).is_some_and(|b| b.area() >= 0.95 * canvas_area) => {
+                let fill = p.fill().filter(|f| f.opacity().get() > 0.0);
+                if let Some(c) = fill.and_then(|f| rgb(f.paint())) {
+                    return Some(c);
                 }
             }
             _ => {}
@@ -252,6 +253,18 @@ mod tests {
             check(&Svg::parse(raw.to_string()).unwrap()).status,
             Status::Fail
         );
+    }
+
+    #[test]
+    fn the_transform_of_a_use_element_counts_once() {
+        // The black box covers 66 % of the image, then all of it. Only the second
+        // is the background of the white line.
+        for (scale, status) in [("1.3", Status::Fail), ("2", Status::Pass)] {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><defs><rect id="b" width="250" height="125"/></defs><use href="#b" transform="scale({scale})"/><path d="M0 190H400" stroke="#fff"/></svg>"##
+            );
+            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{scale}");
+        }
     }
 
     #[test]

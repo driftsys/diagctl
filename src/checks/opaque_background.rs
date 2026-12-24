@@ -158,6 +158,8 @@ fn css_tokens(value: &str) -> Vec<String> {
 enum Painted<'a> {
     Path {
         path: &'a Path,
+        /// The absolute transform of the path.
+        ts: Transform,
         opacity: f32,
         /// Set when a parent group has a clip that does not cover the image,
         /// a mask or a filter.
@@ -169,11 +171,12 @@ enum Painted<'a> {
 fn evaluate(tree: &usvg::Tree) -> (Status, String) {
     let fail = |d: String| (Status::Fail, d);
     let size = tree.size();
-    let Some(painted) = first_painted(tree.root(), 1.0, false, size) else {
+    let Some(painted) = first_painted(tree.root(), Transform::default(), 1.0, false, size) else {
         return fail("nothing is painted; no background".to_string());
     };
     let Painted::Path {
         path,
+        ts,
         opacity,
         effect,
     } = painted
@@ -183,7 +186,7 @@ fn evaluate(tree: &usvg::Tree) -> (Status, String) {
     let Some(fill) = path.fill() else {
         return fail("first painted element has no fill".to_string());
     };
-    let Some(b) = axis_rect(path.data(), path.abs_transform()) else {
+    let Some(b) = axis_rect(path.data(), ts) else {
         return fail("first painted element is not a rectangle".to_string());
     };
     if !covers(b, size) {
@@ -213,8 +216,16 @@ fn evaluate(tree: &usvg::Tree) -> (Status, String) {
 }
 
 /// The first element that paints, in paint order. `opacity` is the product of
-/// the parent group opacities.
-fn first_painted(g: &Group, opacity: f32, effect: bool, size: Size) -> Option<Painted<'_>> {
+/// the parent group opacities, and `ts` the absolute transform of the parent. The
+/// absolute positions of usvg are not used (see `geom`).
+fn first_painted(
+    g: &Group,
+    ts: Transform,
+    opacity: f32,
+    effect: bool,
+    size: Size,
+) -> Option<Painted<'_>> {
+    let ts = ts.pre_concat(g.transform());
     let opacity = opacity * g.opacity().get();
     if opacity <= 0.0 {
         return None;
@@ -222,11 +233,11 @@ fn first_painted(g: &Group, opacity: f32, effect: bool, size: Size) -> Option<Pa
     let effect = effect
         || g.mask().is_some()
         || !g.filters().is_empty()
-        || g.clip_path().is_some_and(|c| !clip_covers(g, c, size));
+        || g.clip_path().is_some_and(|c| !clip_covers(c, ts, size));
     for n in g.children() {
         match n {
             Node::Group(gg) => {
-                if let Some(found) = first_painted(gg, opacity, effect, size) {
+                if let Some(found) = first_painted(gg, ts, opacity, effect, size) {
                     return Some(found);
                 }
             }
@@ -234,6 +245,7 @@ fn first_painted(g: &Group, opacity: f32, effect: bool, size: Size) -> Option<Pa
                 if crate::geom::paints(p) {
                     return Some(Painted::Path {
                         path: p,
+                        ts,
                         opacity,
                         effect,
                     });
@@ -250,16 +262,15 @@ fn first_painted(g: &Group, opacity: f32, effect: bool, size: Size) -> Option<Pa
     None
 }
 
-/// True when the clip of group `g` is one rectangle that covers the image.
-fn clip_covers(g: &Group, clip: &usvg::ClipPath, size: Size) -> bool {
+/// True when `clip` is one rectangle that covers the image. `ts` is the absolute
+/// transform of the group that has the clip.
+fn clip_covers(clip: &usvg::ClipPath, ts: Transform, size: Size) -> bool {
     if clip.clip_path().is_some() {
         return false;
     }
-    let ts = g.abs_transform().pre_concat(clip.transform());
+    let ts = ts.pre_concat(clip.transform());
     match clip.root().children() {
-        [Node::Path(p)] => {
-            axis_rect(p.data(), ts.pre_concat(p.abs_transform())).is_some_and(|r| covers(r, size))
-        }
+        [Node::Path(p)] => axis_rect(p.data(), ts).is_some_and(|r| covers(r, size)),
         _ => false,
     }
 }
@@ -383,6 +394,22 @@ mod tests {
                 r##"<rect x="-5" y="-5" width="210" height="110" fill="#ffffff"/>"##,
                 Status::Pass,
                 "opaque",
+            ),
+            // The transform of a `<use>` counts once.
+            (
+                r##"<defs><rect id="b" x="-50" width="200" height="100" fill="#fff"/></defs><use href="#b" transform="translate(50 0)"/>"##,
+                Status::Pass,
+                "opaque",
+            ),
+            (
+                r##"<defs><rect id="b" width="160" height="80" fill="#fff"/></defs><use href="#b" transform="scale(1.2)"/>"##,
+                Status::Fail,
+                "192.0 x 96.0 px does not cover",
+            ),
+            (
+                r##"<defs><rect id="b" width="200" height="100" fill="#fff"/><clipPath id="c"><rect width="160" height="80"/></clipPath></defs><use href="#b" transform="scale(1.2)" clip-path="url(#c)"/>"##,
+                Status::Fail,
+                "clipped",
             ),
             ("", Status::Fail, "nothing is painted"),
             (

@@ -117,7 +117,7 @@ pub fn paints(p: &usvg::Path) -> bool {
 // are not used: usvg 0.45 applies the transform of a `<use>` twice in both, and
 // the placement of an `<image>` twice in `abs_bounding_box`.
 
-fn path_bbox(p: &usvg::Path, ts: Transform) -> Option<BBox> {
+pub fn path_bbox(p: &usvg::Path, ts: Transform) -> Option<BBox> {
     let bounds = if ts.has_skew() {
         p.data().clone().transform(ts)?.compute_tight_bounds()
     } else {
