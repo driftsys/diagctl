@@ -91,17 +91,19 @@ mod tests {
 
     /// The place makes the width of the box inexact in `f32`.
     #[test]
-    fn a_box_of_up_to_10_px_is_a_decoration() {
-        for (size, status) in [
-            (r#"width="10" height="60""#, Status::Pass),
-            (r#"width="60" height="10""#, Status::Pass),
-            (r#"width="10.5" height="60""#, Status::Fail),
-            (r#"width="60" height="10.5""#, Status::Fail),
+    fn a_box_of_up_to_10_px_counts_only_with_a_label_in_it() {
+        let label = r#"<text x="62" y="73" font-size="6">Label</text>"#;
+        for (size, label, status) in [
+            (r#"width="10" height="60""#, "", Status::Pass),
+            (r#"width="60" height="10""#, "", Status::Pass),
+            (r#"width="60" height="10""#, label, Status::Fail),
+            (r#"width="10.1" height="60""#, "", Status::Fail),
+            (r#"width="60" height="10.1""#, "", Status::Fail),
         ] {
             let body = format!(
-                r#"{BOX}<rect x="54.505" y="65" {size}/><rect x="200" y="200" width="99" height="60"/>"#
+                r#"{BOX}<rect x="54.505" y="65" {size}/>{label}<rect x="200" y="200" width="99" height="60"/>"#
             );
-            assert_eq!(status_of(&body), status, "{size}");
+            assert_eq!(status_of(&body), status, "{size} {label}");
         }
     }
 
@@ -166,7 +168,7 @@ mod tests {
 
     #[test]
     fn a_box_drawn_twice_does_not_hide_other_overlaps() {
-        let bar = r#"<rect x="300" y="100" width="10" height="100"/>"#.repeat(2);
+        let bar = r#"<rect x="300" y="100" width="20" height="100"/>"#.repeat(2);
         let second = r#"<rect x="90" y="10" width="100" height="60"/>"#;
         assert_eq!(status_of(&format!("{BOX}{second}{bar}")), Status::Fail);
     }

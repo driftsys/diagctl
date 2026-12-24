@@ -7,7 +7,7 @@ pub const NODE_MARGIN_PX: f32 = 1.0;
 
 pub fn check(svg: &Svg) -> CheckResult {
     let edges = geom::edges(svg);
-    let nodes = geom::nodes(svg);
+    let nodes = geom::boxes_at_crossings(svg);
     let mut crossings = 0usize;
     for i in 0..edges.len() {
         for j in (i + 1)..edges.len() {
@@ -53,6 +53,21 @@ mod tests {
     use super::*;
     use crate::svg::load;
     use std::path::Path;
+
+    #[test]
+    fn lines_may_cross_on_a_junction_dot() {
+        for (dot, status) in [
+            (r#"<circle cx="200" cy="120" r="5"/>"#, Status::Pass),
+            ("", Status::Fail),
+        ] {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+                <path d="M80 120L201 120" fill="none" stroke="#000"/>
+                <path d="M200 40L200 121" fill="none" stroke="#000"/>{dot}</svg>"##
+            );
+            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{dot}");
+        }
+    }
 
     fn detail_of(name: &str) -> String {
         let path = format!("tests/fixtures/{name}.svg");

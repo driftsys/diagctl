@@ -105,6 +105,18 @@ mod tests {
     }
 
     #[test]
+    fn a_line_may_cross_a_thin_box() {
+        for (width, status) in [(10, Status::Pass), (11, Status::Fail)] {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+                <rect x="100" y="50" width="{width}" height="100"/>
+                <path d="M20 90L300 90" fill="none" stroke="#000"/></svg>"##
+            );
+            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{width}");
+        }
+    }
+
+    #[test]
     fn edge_through_node_fails() {
         let svg = load(Path::new("tests/fixtures/edge-through-node.svg")).unwrap();
         let r = check(&svg);

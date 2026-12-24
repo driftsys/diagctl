@@ -70,7 +70,8 @@ Always name the target.
   at a smaller scale does not help, because the text shrinks too.
 - **Layout checks:** look at the image. If shapes or lines really collide,
   change the order or the direction of the layout. If they do not, the result is
-  false: report it to the user and do not distort the diagram.
+  false: report it to the user and do not distort the diagram. Boxes without a
+  label that are at most 10 px wide or high are not compared.
 - **draw.io:** put a rectangle behind the whole drawing with
   `fillColor=#ffffff;strokeColor=none`, and export with the light theme:
   `drawio -x -f svg --svg-theme light`. In the default export, the rectangle

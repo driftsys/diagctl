@@ -66,8 +66,9 @@ use usvg::{Group, Node, Transform};
 
 pub const BG_CANVAS_FRACTION: f32 = 0.95;
 pub const NODE_FILL_FRACTION: f32 = 0.50;
-/// A box that is not wider or not higher than this is a decoration: no label fits
-/// in it. PlantUML draws activation bars 10 px wide and dividers 3 px high.
+/// A box without a label that is not wider or not higher than this is a
+/// decoration. At its default scale, PlantUML draws activation bars 10 px wide and
+/// dividers 3 px high.
 pub const DECORATION_PX: f32 = 10.0;
 const ROUNDING_PX: f32 = 0.01;
 
@@ -336,31 +337,42 @@ pub fn model(svg: &Svg) -> Vec<Element> {
     units(svg).into_iter().map(|(_, e)| e).collect()
 }
 
-/// Boxes of the nodes, without thin decorations. A box that is drawn more than once at the same place is
-/// left out when no text lies wholly inside it: PlantUML draws an activation bar
-/// this way (not with `!pragma teoz`), and messages, notes, frames and nested
-/// bars cross the bars on purpose. Text is measured with the bundled font, and
-/// HTML labels in a `<foreignObject>` are not seen.
+/// Boxes of the nodes, without decorations: a thin box in which no text lies, and
+/// the boxes that `boxes_at_crossings` leaves out.
 pub fn nodes(svg: &Svg) -> Vec<BBox> {
-    let nodes: Vec<BBox> = model(svg)
+    let thin = |b: &BBox| b.w.min(b.h) <= DECORATION_PX + ROUNDING_PX;
+    without_unlabelled(svg, boxes_at_crossings(svg), thin)
+}
+
+/// Boxes on which lines may cross, such as a small junction dot. A box that is
+/// drawn more than once at the same place is left out when no text lies wholly
+/// inside it: PlantUML draws an activation bar this way (not with `!pragma teoz`),
+/// and messages, notes, frames and nested bars cross the bars on purpose.
+pub fn boxes_at_crossings(svg: &Svg) -> Vec<BBox> {
+    let boxes: Vec<BBox> = model(svg)
         .into_iter()
         .filter(|e| e.kind == Kind::Node)
         .map(|e| e.bbox)
-        .filter(|b| b.w.min(b.h) > DECORATION_PX + ROUNDING_PX)
         .collect();
-    let twice = |n: &BBox| nodes.iter().filter(|o| *o == n).count() > 1;
-    if !nodes.iter().any(twice) {
-        return nodes;
+    let twice = |n: &BBox| boxes.iter().filter(|o| *o == n).count() > 1;
+    without_unlabelled(svg, boxes.clone(), twice)
+}
+
+/// `boxes` without those that `leave_out` selects and in which no text lies wholly.
+/// Text is measured with the bundled font, and HTML labels in a `<foreignObject>`
+/// are not seen.
+fn without_unlabelled(svg: &Svg, boxes: Vec<BBox>, leave_out: impl Fn(&BBox) -> bool) -> Vec<BBox> {
+    if !boxes.iter().any(&leave_out) {
+        return boxes;
     }
     // `svg.tree` has no text, because it is built without a font.
     let Ok(shaped) = crate::svg::shaped_tree(svg) else {
-        return nodes;
+        return boxes;
     };
     let texts = text_boxes(shaped.root());
-    nodes
-        .iter()
-        .filter(|n| !twice(n) || texts.iter().any(|t| n.contains(t)))
-        .copied()
+    boxes
+        .into_iter()
+        .filter(|n| !leave_out(n) || texts.iter().any(|t| n.contains(t)))
         .collect()
 }
 
