@@ -54,11 +54,12 @@ One standalone binary with these subcommands. Only `pair` needs another program,
 
   Layer-2 geometry is computed from the rendered SVG via `usvg` (resolved
   geometry + transforms) with hand-rolled bezier-flattening / segment math — no
-  vision, near-zero cost. `label-overflow`, `min-font-size` and, for a box drawn
-  more than once, the other layout checks read the text with an embedded metrics
-  font, so the results are the same on every platform. `min-font-size` does not
-  read HTML labels (`<foreignObject>`), text in an embedded image, or a size
-  that uses `var()`, `calc()`, `rem` or a `@media` rule.
+  vision, near-zero cost. `label-overflow`, `min-font-size` and, for a thin box
+  or one drawn more than once, the other layout checks read the text with an
+  embedded metrics font, so the results are the same on every platform.
+  `min-font-size` does not read HTML labels (`<foreignObject>`), text in an
+  embedded image, or a size that uses `var()`, `calc()`, `rem` or a `@media`
+  rule.
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and

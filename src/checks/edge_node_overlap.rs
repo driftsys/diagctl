@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn edge_through_an_unlabelled_box_fails_unless_it_is_drawn_twice() {
+    fn edge_through_a_wide_unlabelled_box_fails_unless_it_is_drawn_twice() {
         let bar = r##"<rect x="100" y="50" width="20" height="100" fill="#fff" stroke="#000"/>"##;
         let line = r##"<path d="M20 90L300 90" fill="none" stroke="#000"/>"##;
         for (bars, status) in [
