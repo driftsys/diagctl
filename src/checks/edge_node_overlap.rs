@@ -51,6 +51,31 @@ mod tests {
     use crate::svg::load;
     use std::path::Path;
 
+    fn detail_of(name: &str) -> String {
+        let path = format!("tests/fixtures/{name}.svg");
+        check(&load(Path::new(&path)).unwrap()).detail
+    }
+
+    /// The second line has a label with a background, which is a cell of its own.
+    #[test]
+    fn a_drawio_line_through_a_box_fails() {
+        for name in ["drawio-line-through-box", "drawio-labelled-line"] {
+            assert_eq!(
+                detail_of(name),
+                "1 edge-through-unrelated-node case(s)",
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn drawio_lines_may_cross_a_container() {
+        assert_eq!(
+            detail_of("drawio-outlines"),
+            "0 edge-through-unrelated-node case(s)"
+        );
+    }
+
     #[test]
     fn d2_clean_passes() {
         let svg = load(Path::new("tests/fixtures/d2-clean.svg")).unwrap();

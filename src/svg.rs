@@ -1,4 +1,5 @@
 use crate::scheme::{self, Scheme};
+use std::borrow::Cow;
 use std::path::Path;
 
 pub struct Svg {
@@ -51,7 +52,7 @@ impl Svg {
         let schemes = scheme::schemes(&raw, &doc);
         let tree = |scheme| {
             usvg::Tree::from_str(
-                &scheme::resolve_colours(&raw, scheme),
+                &mark_cells(scheme::resolve_colours(&raw, scheme)),
                 &usvg::Options::default(),
             )
             .map_err(LoadError::Parse)
@@ -68,6 +69,51 @@ impl Svg {
     pub fn doc(&self) -> roxmltree::Document<'_> {
         parse_xml(&self.raw).expect("load parsed the same text")
     }
+}
+
+/// The ids that `Svg::tree` gives to the group of a draw.io cell and to the path
+/// of a draw.io line.
+pub const CELL_ID: &str = "diagctl-cell";
+pub const LINE_ID: &str = "diagctl-line";
+
+/// Adds ids to a draw.io export, because usvg keeps no other attribute. Only the
+/// path of a line has `pointer-events="stroke"`. An element that has an id keeps
+/// it and is not marked.
+fn mark_cells(raw: Cow<'_, str>) -> Cow<'_, str> {
+    if !raw.contains("data-cell-id") {
+        return raw;
+    }
+    let Ok(doc) = parse_xml(&raw) else {
+        return raw;
+    };
+    let mut ids: Vec<(usize, &str)> = doc
+        .descendants()
+        .filter(|n| !n.has_attribute("id"))
+        .filter_map(|n| {
+            let id = if n.has_attribute("data-cell-id") {
+                CELL_ID
+            } else if n.attribute("pointer-events") == Some("stroke") {
+                LINE_ID
+            } else {
+                return None;
+            };
+            let start = n.range().start;
+            let name = raw[start..].find(|c: char| c.is_whitespace())?;
+            Some((start + name, id))
+        })
+        .collect();
+    // An entity that is used twice gives the same place twice.
+    ids.sort_unstable();
+    ids.dedup();
+    let mut out = String::with_capacity(raw.len() + ids.len() * 20);
+    let mut done = 0;
+    for (at, id) in ids {
+        out.push_str(&raw[done..at]);
+        out.push_str(&format!(" id=\"{id}\""));
+        done = at;
+    }
+    out.push_str(&raw[done..]);
+    out.into()
 }
 
 /// Parses XML that can have a DOCTYPE, which draw.io and Inkscape write.

@@ -192,14 +192,22 @@ fn content_group(root: &Group) -> (&Group, Transform) {
     (g, ts)
 }
 
-fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
-    let Some(bbox) = painted_bbox(unit, ts) else {
+/// One element of the drawing: its parts, each with the transform of the group
+/// that holds it.
+type Unit<'a> = Vec<(&'a Node, Transform)>;
+
+fn classify(unit: &Unit, canvas_area: f32) -> Element {
+    let Some(bbox) = unit
+        .iter()
+        .filter_map(|(n, ts)| painted_bbox(n, *ts))
+        .reduce(|a, b| a.union(&b))
+    else {
         return Element {
             kind: Kind::Other,
             bbox: NO_BOUNDS,
         };
     };
-    if let Node::Text(_) = unit {
+    if let [(Node::Text(_), _)] = unit[..] {
         return Element {
             kind: Kind::Label,
             bbox,
@@ -207,7 +215,7 @@ fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
     }
     let mut max_filled = 0.0f32;
     let mut has_open_stroke = false;
-    for_each_path(unit, ts, &mut |p, ts| {
+    for_each_unit_path(unit, &mut |p, ts| {
         let a = path_bbox(p, ts).map_or(0.0, |b| b.area());
         if p.fill().is_some() {
             if a > max_filled {
@@ -229,15 +237,99 @@ fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
     Element { kind, bbox }
 }
 
-pub fn model(svg: &Svg) -> Vec<Element> {
+fn for_each_unit_path(unit: &Unit, f: &mut impl FnMut(&usvg::Path, Transform)) {
+    for (n, ts) in unit {
+        for_each_path(n, *ts, f);
+    }
+}
+
+/// The classified elements of the drawing.
+fn units(svg: &Svg) -> Vec<(Unit<'_>, Element)> {
     let size = svg.tree.size();
     let canvas_area = size.width() * size.height();
-    let (content, ts) = content_group(svg.tree.root());
+    let root = svg.tree.root();
+    if has_cell(root) {
+        let mut out = Vec::new();
+        collect_cells(root, Transform::default(), canvas_area, &mut out);
+        // A box with other boxes on it is a container too.
+        let boxes: Vec<BBox> = out
+            .iter()
+            .filter(|(_, e)| e.kind == Kind::Node)
+            .map(|(_, e)| e.bbox)
+            .collect();
+        let holds = |a: &BBox| boxes.iter().any(|b| a.contains(b) && a != b);
+        for (_, e) in &mut out {
+            if e.kind == Kind::Node && holds(&e.bbox) {
+                e.kind = Kind::Other;
+            }
+        }
+        return out;
+    }
+    let (content, ts) = content_group(root);
     content
         .children()
         .iter()
-        .map(|u| classify(u, ts, canvas_area))
+        .map(|n| {
+            let unit = vec![(n, ts)];
+            let element = classify(&unit, canvas_area);
+            (unit, element)
+        })
         .collect()
+}
+
+fn is_cell(g: &Group) -> bool {
+    g.id() == crate::svg::CELL_ID
+}
+
+fn has_cell(g: &Group) -> bool {
+    is_cell(g)
+        || g.children()
+            .iter()
+            .any(|n| matches!(n, Node::Group(g) if has_cell(g)))
+}
+
+/// Add the draw.io cells in `g` to `out`, and return the parts of `g` that belong
+/// to no cell in it. A cell that holds other cells is a layer, a container or a
+/// line with labels.
+fn collect_cells<'a>(
+    g: &'a Group,
+    ts: Transform,
+    canvas_area: f32,
+    out: &mut Vec<(Unit<'a>, Element)>,
+) -> Unit<'a> {
+    let ts = ts.pre_concat(g.transform());
+    let mut parts = Vec::new();
+    for n in g.children() {
+        let inner = match n {
+            Node::Group(g) if g.opacity().get() > 0.0 && has_cell(g) => g,
+            _ => {
+                parts.push((n, ts));
+                continue;
+            }
+        };
+        let first = out.len();
+        let own = collect_cells(inner, ts, canvas_area, out);
+        if !is_cell(inner) {
+            parts.extend(own);
+            continue;
+        }
+        let mut element = classify(&own, canvas_area);
+        let mut is_line = false;
+        for_each_unit_path(&own, &mut |p, _| is_line |= p.id() == crate::svg::LINE_ID);
+        if is_line {
+            element.kind = Kind::Edge;
+            out.truncate(first);
+        } else if element.kind == Kind::Edge || out.len() > first {
+            // An outline, or a container, which lines enter and cross on purpose.
+            element.kind = Kind::Other;
+        }
+        out.push((own, element));
+    }
+    parts
+}
+
+pub fn model(svg: &Svg) -> Vec<Element> {
+    units(svg).into_iter().map(|(_, e)| e).collect()
 }
 
 /// Boxes of the nodes. A box that is drawn more than once at the same place is
@@ -325,10 +417,10 @@ fn polyline_length(poly: &[Point]) -> f32 {
 }
 
 /// The connector polyline of an edge unit: its longest `fill=none` stroke path.
-fn edge_polyline(unit: &Node, ts: Transform) -> Option<Vec<Point>> {
+fn edge_polyline(unit: &Unit) -> Option<Vec<Point>> {
     let mut best: Option<Vec<Point>> = None;
     let mut best_len = 0.0f32;
-    for_each_path(unit, ts, &mut |p, ts| {
+    for_each_unit_path(unit, &mut |p, ts| {
         if p.fill().is_none() && p.stroke().is_some() {
             let poly = path_to_polyline(p, ts);
             let len = polyline_length(&poly);
@@ -343,18 +435,11 @@ fn edge_polyline(unit: &Node, ts: Transform) -> Option<Vec<Point>> {
 
 /// Flattened absolute polylines for every classified edge unit.
 pub fn edges(svg: &Svg) -> Vec<Vec<Point>> {
-    let size = svg.tree.size();
-    let canvas_area = size.width() * size.height();
-    let (content, ts) = content_group(svg.tree.root());
-    let mut out = Vec::new();
-    for u in content.children() {
-        if classify(u, ts, canvas_area).kind == Kind::Edge {
-            if let Some(poly) = edge_polyline(u, ts) {
-                out.push(poly);
-            }
-        }
-    }
-    out
+    units(svg)
+        .iter()
+        .filter(|(_, e)| e.kind == Kind::Edge)
+        .filter_map(|(unit, _)| edge_polyline(unit))
+        .collect()
 }
 
 #[cfg(test)]

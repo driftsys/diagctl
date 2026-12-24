@@ -54,6 +54,65 @@ mod tests {
     use crate::svg::load;
     use std::path::Path;
 
+    fn detail_of(name: &str) -> String {
+        let path = format!("tests/fixtures/{name}.svg");
+        check(&load(Path::new(&path)).unwrap()).detail
+    }
+
+    #[test]
+    fn drawio_lines_that_cross_fail() {
+        assert_eq!(
+            detail_of("drawio-crossing"),
+            "1 open-space edge crossing(s)"
+        );
+    }
+
+    /// The label is a cell of its own, or part of the cell of the line. It is no
+    /// box that hides the crossing, and it does not make the line a box.
+    #[test]
+    fn a_label_does_not_hide_a_drawio_crossing() {
+        let line = |d: &str, label: &str| {
+            format!(
+                r##"<g data-cell-id="e"><path d="{d}" fill="none" stroke="#000" pointer-events="stroke"/>{label}</g>"##
+            )
+        };
+        let back = r##"<rect x="80" y="90" width="40" height="20" fill="#fff"/>"##;
+        for label in [
+            String::new(),
+            format!(r#"<g data-cell-id="l">{back}</g>"#),
+            r##"<rect x="150" y="10" width="190" height="180" fill="#fff"/>"##.to_string(),
+        ] {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{}{}</svg>"#,
+                line("M 10 100 L 200 100", &label),
+                line("M 100 10 L 100 200", "")
+            );
+            let r = check(&Svg::parse(raw.clone()).unwrap());
+            assert_eq!(r.status, Status::Fail, "{label}");
+            // The line and its label in a group that is no cell.
+            let raw = raw
+                .replace(r#"<g data-cell-id="e">"#, r#"<g data-cell-id="e"><g>"#)
+                .replacen(
+                    "</g><g data-cell-id=\"e\">",
+                    "</g></g><g data-cell-id=\"e\">",
+                    1,
+                )
+                .replace("</svg>", "</g></svg>");
+            let r = check(&Svg::parse(raw).unwrap());
+            assert_eq!(r.status, Status::Fail, "in a group: {label}");
+        }
+    }
+
+    /// Lines to a box in a swimlane, to UML classes, across boundaries and between
+    /// lifelines, and a frame.
+    #[test]
+    fn drawio_outlines_are_no_lines() {
+        assert_eq!(
+            detail_of("drawio-outlines"),
+            "0 open-space edge crossing(s)"
+        );
+    }
+
     /// The invisible line is in a group with a shorter visible one.
     #[test]
     fn an_invisible_line_does_not_cross() {
