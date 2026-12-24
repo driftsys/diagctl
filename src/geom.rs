@@ -384,10 +384,16 @@ fn without_unlabelled(svg: &Svg, boxes: Vec<BBox>, leave_out: impl Fn(&BBox) -> 
 /// A label and the box of the node that it was drawn with.
 #[derive(Debug, Clone, Copy)]
 pub struct NodeLabel {
-    pub label: BBox,
+    pub width: LabelWidth,
     pub node: BBox,
-    /// Whether the file gives the width of the label (`textLength`).
-    pub exact: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum LabelWidth {
+    /// The width that the file gives (`textLength`).
+    Exact(f32),
+    /// The width in the bundled font.
+    Measured(f32),
 }
 
 /// The labels that lie on the box of their own node. `tree` comes from
@@ -395,8 +401,8 @@ pub struct NodeLabel {
 /// cell, or in the same top-level group of the drawing. Its position does not
 /// decide, because the label of a line can lie on an unrelated node.
 ///
-/// Left out are labels beside, above or below their box, rotated labels, and
-/// labels of a decoration.
+/// Left out are the labels of lines and decorations, labels beside, above or below
+/// their box, and rotated labels.
 pub fn node_labels(tree: &usvg::Tree) -> Vec<NodeLabel> {
     let canvas_area = tree.size().width() * tree.size().height();
     let root = tree.root();
@@ -404,8 +410,6 @@ pub fn node_labels(tree: &usvg::Tree) -> Vec<NodeLabel> {
     if has_cell(root) {
         let mut cells = Vec::new();
         collect_cells(root, Transform::default(), canvas_area, &mut cells);
-        // draw.io paints a box behind the label of a line, which is not a node.
-        cells.retain(|(_, e)| e.kind != Kind::Edge);
         units.extend(cells.into_iter().map(|(unit, _)| unit));
     } else {
         let (content, ts) = content_group(root);
@@ -425,14 +429,19 @@ pub fn node_labels(tree: &usvg::Tree) -> Vec<NodeLabel> {
                 let height = label.y + label.h / 2.0;
                 let on_node = (label.x..=label.right()).contains(&middle)
                     && (node.y..=node.bottom()).contains(&height);
-                if on_node && !ts.has_skew() {
-                    let mut spans = t.chunks().iter().flat_map(|c| c.spans());
-                    out.push(NodeLabel {
-                        label,
-                        node,
-                        exact: spans.all(|s| s.text_length().is_some()),
-                    });
+                if !on_node || ts.has_skew() || t.id() == crate::svg::FALLBACK_ID {
+                    return;
                 }
+                let spans: Vec<_> = t.chunks().iter().flat_map(|c| c.spans()).collect();
+                // The box is not exact: usvg adds the space after the last letter too.
+                let width = match spans[..] {
+                    [span] => span.text_length(),
+                    _ => None,
+                }
+                .map_or(LabelWidth::Measured(label.w), |w| {
+                    LabelWidth::Exact(w * ts.get_scale().0)
+                });
+                out.push(NodeLabel { width, node });
             });
         }
     }
@@ -440,11 +449,14 @@ pub fn node_labels(tree: &usvg::Tree) -> Vec<NodeLabel> {
 }
 
 /// The box of the shapes in `unit` when they are a node. The text does not count:
-/// a label that is too long would make the box larger.
+/// a label that is too long would make the box larger. A line is not a node, but an
+/// arrowhead or the background of its label can look like one.
 fn node_without_text(unit: &Unit, canvas_area: f32) -> Option<BBox> {
     let mut bbox: Option<BBox> = None;
     let mut max_filled = 0.0f32;
+    let mut is_line = false;
     for_each_unit_path(unit, &mut |p, ts| {
+        is_line |= p.id() == crate::svg::LINE_ID;
         if let Some(b) = path_bbox(p, ts) {
             bbox = Some(bbox.map_or(b, |a| a.union(&b)));
             if p.fill().is_some() {
@@ -453,7 +465,10 @@ fn node_without_text(unit: &Unit, canvas_area: f32) -> Option<BBox> {
         }
     });
     bbox.filter(|b| {
-        max_filled < BG_CANVAS_FRACTION * canvas_area && is_node(max_filled, b) && !is_thin(b)
+        !is_line
+            && max_filled < BG_CANVAS_FRACTION * canvas_area
+            && is_node(max_filled, b)
+            && !is_thin(b)
     })
 }
 
@@ -461,11 +476,17 @@ fn is_thin(b: &BBox) -> bool {
     b.w.min(b.h) <= DECORATION_PX + ROUNDING_PX
 }
 
-/// Apply `f` to every text under `n`, with the transform of the group that holds it.
+/// Apply `f` to every visible text under `n`, with the transform of the group that
+/// holds it.
 fn for_each_text(n: &Node, ts: Transform, f: &mut impl FnMut(&usvg::Text, Transform)) {
     match n {
-        Node::Text(t) => f(t, ts),
-        Node::Group(g) => {
+        Node::Text(t) => {
+            let mut spans = t.chunks().iter().flat_map(|c| c.spans());
+            if spans.any(|s| s.is_visible()) {
+                f(t, ts);
+            }
+        }
+        Node::Group(g) if g.opacity().get() > 0.0 => {
             let ts = ts.pre_concat(g.transform());
             for c in g.children() {
                 for_each_text(c, ts, f);
@@ -475,7 +496,7 @@ fn for_each_text(n: &Node, ts: Transform, f: &mut impl FnMut(&usvg::Text, Transf
     }
 }
 
-/// Bounds of every text of the tree with the root group `root`.
+/// Bounds of every visible text of the tree with the root group `root`.
 pub fn text_boxes(root: &Group) -> Vec<BBox> {
     let mut out = Vec::new();
     for n in root.children() {

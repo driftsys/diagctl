@@ -62,15 +62,17 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   `clip-path` that shows a `<symbol>` with visible overflow, and for a `<use>`
   with a `transform` when the root has no `viewBox`, `width` and `height`.
 
-  For a node, `label-overflow` compares widths only. It uses the exact width
-  that PlantUML writes (`textLength`). For other text, whose real font can be
-  narrower than the embedded one, it divides the measured width by 1.5, so it
-  misses a label that is only a little too wide. A label belongs to the box in
-  the same draw.io cell or in the same top-level `<g>`. The result says how many
-  labels were compared with their node. Not compared are labels beside, above or
-  below their box, rotated labels, HTML labels, a drawing that has only one
-  node, and drawings without such groups (PlantUML notes, activity diagrams and
-  mind maps).
+  For a node, `label-overflow` compares widths only, for labels that lie on a
+  filled box in the same draw.io cell or in the same group (`<g>`) of the
+  drawing. It uses the exact width that PlantUML writes (`textLength`). For
+  other text, whose real font can be narrower than the embedded one, it divides
+  the measured width by 1.5, so it misses a label that is only a little too
+  wide. A result without a fault says how many labels were compared. Not
+  compared are the labels of lines, labels beside, above or below their box or
+  on its upper edge, rotated labels, HTML labels, and labels that have no group
+  with their box, such as notes in a PlantUML sequence diagram, activity
+  diagrams and mind maps. A draw.io block arrow (`flexArrow`) counts as a box
+  when its label is plain text without a background.
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and
