@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.3.1] (2026-12-24)
+
+### Bug Fixes
+
+- **check:** use the displayed place of a background ([#67]) ([015e878]), closes
+  [#64]
+- **check:** do not count thin decorations as nodes ([#66]) ([11058f7]), closes
+  [#61]
+- **check:** find the boxes of a draw.io export ([#65]) ([0c45016]), closes
+  [#58]
+- **check:** use the displayed place of a transformed use element ([#63])
+  ([7a80bfc]), closes [#56]
+- **check:** do not count a PlantUML activation bar as a node ([#60])
+  ([8a80fe6]), closes [#54]
+
+[0.3.1]: https://github.com/driftsys/diagctl/compare/v0.3.0...v0.3.1
+[015e878]: https://github.com/driftsys/diagctl/commit/015e878
+[#67]: https://github.com/driftsys/diagctl/issues/67
+[#64]: https://github.com/driftsys/diagctl/issues/64
+[11058f7]: https://github.com/driftsys/diagctl/commit/11058f7
+[#66]: https://github.com/driftsys/diagctl/issues/66
+[#61]: https://github.com/driftsys/diagctl/issues/61
+[0c45016]: https://github.com/driftsys/diagctl/commit/0c45016
+[#65]: https://github.com/driftsys/diagctl/issues/65
+[#58]: https://github.com/driftsys/diagctl/issues/58
+[7a80bfc]: https://github.com/driftsys/diagctl/commit/7a80bfc
+[#63]: https://github.com/driftsys/diagctl/issues/63
+[#56]: https://github.com/driftsys/diagctl/issues/56
+[8a80fe6]: https://github.com/driftsys/diagctl/commit/8a80fe6
+[#60]: https://github.com/driftsys/diagctl/issues/60
+[#54]: https://github.com/driftsys/diagctl/issues/54
+
 ## [0.3.0] (2026-12-23)
 
 ### Documentation
