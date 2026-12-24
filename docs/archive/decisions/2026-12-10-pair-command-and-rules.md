@@ -58,8 +58,7 @@ Git access:
 - `pair-naming`: PASS with one source. FAIL with none (the detail lists the
   three expected names) or with more than one (the detail lists them).
 - `source-committed`: PASS when every source is in the git index
-  (`git
-  ls-files`), so a staged source counts. FAIL when a source is untracked
+  (`git ls-files`), so a staged source counts. FAIL when a source is untracked
   or ignored, naming which, or when there is no source. Every file gets both
   results.
 - Exit `0` when every check passes, `1` when one fails, `2` on an operational

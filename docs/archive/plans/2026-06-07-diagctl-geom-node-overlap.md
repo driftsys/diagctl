@@ -213,8 +213,8 @@ cp /tmp/diagctl-puml.svg tests/fixtures/plantuml-clean.svg
 
 - [ ] **Step 3: Hand-author `tests/fixtures/overlap.svg`**
 
-Two filled node groups whose bboxes overlap; viewBox present and aspect 200/120
-= 1.67 (≤ 2.5) so only `node-overlap` will fail:
+Two filled node groups whose bboxes overlap; viewBox present and aspect
+200/120 = 1.67 (≤ 2.5) so only `node-overlap` will fail:
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg" width="200" height="120" viewBox="0 0 200 120">

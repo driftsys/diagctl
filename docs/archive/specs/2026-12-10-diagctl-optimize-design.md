@@ -111,8 +111,7 @@ processed. The summary line is left out when no file could be processed.
 
 With `--json` the envelope has `schema` `diagctl/optimize/v1`, one result per
 processed file,
-`{file, status, changed, written, bytes_before, bytes_after,
-detail}`, with
+`{file, status, changed, written, bytes_before, bytes_after, detail}`, with
 `status` `pass` or `fail`, and the summary
 `{files, pass, fail, changed, written}`. `changed` counts the passing files
 whose optimized form differs from the file.
