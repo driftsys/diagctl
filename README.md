@@ -9,10 +9,8 @@ quality gate — the Phase-2 tooling for the
 > **Status:** `check` runs a deterministic gate of 11 checks (`html`) or 12
 > checks (`markdown`) across Layers 0–2 (no vision, near-zero cost). `optimize`
 > runs a conservative, pixel-checked pass; `pair` checks that each SVG has one
-> committed source; `freshness` is stubbed. The missing features are
-> **[#16](https://github.com/driftsys/diagctl/issues/16)** (`freshness`) and
-> **[#18](https://github.com/driftsys/diagctl/issues/18)** (`label-overflow` for
-> nodes).
+> committed source; `freshness` is stubbed
+> (**[#16](https://github.com/driftsys/diagctl/issues/16)**).
 
 ## What it does
 
@@ -50,7 +48,7 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   | `node-overlap`        | 2     | bounding-box overlap of unrelated nodes. No layout check counts a box as a node when it is drawn more than once at the same place and no text lies wholly inside it (a PlantUML activation bar). `node-overlap` and `edge-node-overlap` also leave out a box without such a text that is at most 10 px wide or high (a PlantUML divider) |
   | `edge-crossings`      | 2     | edge–edge crossings in open whitespace                                                                                                                                                                                                                                                                                                   |
   | `edge-node-overlap`   | 2     | an edge routed through an unrelated node                                                                                                                                                                                                                                                                                                 |
-  | `label-overflow`      | 2     | label text clipped at the viewBox edge                                                                                                                                                                                                                                                                                                   |
+  | `label-overflow`      | 2     | label text clipped at the viewBox edge, or wider than the node that it is drawn on                                                                                                                                                                                                                                                       |
 
   Layer-2 geometry is computed from the rendered SVG via `usvg` (resolved
   geometry + transforms) with hand-rolled bezier-flattening / segment math — no
@@ -63,6 +61,16 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   nested `<svg>` with a `transform`, for a `<use>` with a `transform` and a
   `clip-path` that shows a `<symbol>` with visible overflow, and for a `<use>`
   with a `transform` when the root has no `viewBox`, `width` and `height`.
+
+  For a node, `label-overflow` compares widths only. It uses the exact width
+  that PlantUML writes (`textLength`). For other text, whose real font can be
+  narrower than the embedded one, it divides the measured width by 1.5, so it
+  misses a label that is only a little too wide. A label belongs to the box in
+  the same draw.io cell or in the same top-level `<g>`. The result says how many
+  labels were compared with their node. Not compared are labels beside, above or
+  below their box, rotated labels, HTML labels, a drawing that has only one
+  node, and drawings without such groups (PlantUML notes, activity diagrams and
+  mind maps).
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and
@@ -157,11 +165,6 @@ It **reimplements** these checks in one binary rather than gluing svgo / svglint
 
 ### Not yet implemented
 
-- **label overflow (container variant)**
-  ([#18](https://github.com/driftsys/diagctl/issues/18)) — label vs its
-  enclosing node. The canvas variant (`label-overflow`) now ships, using an
-  embedded metrics font for deterministic geometry; container-fit is deferred
-  pending trusted per-node font metrics.
 - **`freshness`** subcommand body
   ([#16](https://github.com/driftsys/diagctl/issues/16)).
 

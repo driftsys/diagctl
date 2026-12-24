@@ -62,7 +62,7 @@ Always name the target.
 | `node-overlap`        | See "Layout checks" below.                                                                                                             |
 | `edge-crossings`      | See "Layout checks" below.                                                                                                             |
 | `edge-node-overlap`   | See "Layout checks" below.                                                                                                             |
-| `label-overflow`      | Shorten the label, or add space around the drawing.                                                                                    |
+| `label-overflow`      | Shorten the label or break it into lines, make its box wider, or add space around the drawing.                                         |
 | `pair-naming`         | No source: see "No source" below. Several sources: keep the one that the SVG comes from, and ask the user about the others.            |
 | `source-committed`    | Stage the source. If git ignores it, ask the user.                                                                                     |
 

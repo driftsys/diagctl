@@ -145,6 +145,13 @@ pub fn shaped_tree(svg: &Svg) -> anyhow::Result<usvg::Tree> {
     Ok(usvg::Tree::from_str(&svg.raw, &bundled_font_options())?)
 }
 
+/// Like `shaped_tree`, but with the colours of the scheme and the draw.io cells
+/// that `Svg::tree` has, so that nodes and lines can be told apart.
+pub fn shaped_tree_with_cells(svg: &Svg) -> anyhow::Result<usvg::Tree> {
+    let marked = mark_cells(scheme::resolve_colours(&svg.raw, svg.scheme));
+    Ok(usvg::Tree::from_str(&marked, &bundled_font_options())?)
+}
+
 /// usvg options whose font DB holds only the bundled font, which every
 /// `font-family` resolves to. Used by `label-overflow`, `min-font-size`,
 /// the boxes of `geom` and the `optimize` pixel-parity check, so that text is shaped and rendered the same

@@ -7,9 +7,12 @@ pub const OVERFLOW_ABS_FLOOR_PX: f32 = 2.0;
 /// Fraction of a label's own size tolerated past an edge — absorbs the bounded width
 /// difference between the bundled font and the diagram's real font.
 pub const OVERFLOW_SIZE_FRACTION: f32 = 0.15;
+/// How many times wider a label can be in the bundled font than in the font of the
+/// diagram. Arial Narrow, the narrowest font measured, gave 1.47.
+pub const FONT_WIDTH_RATIO: f32 = 1.5;
 
 pub fn check(svg: &Svg) -> CheckResult {
-    let tree = match svg::shaped_tree(svg) {
+    let tree = match svg::shaped_tree_with_cells(svg) {
         Ok(t) => t,
         Err(err) => {
             return CheckResult {
@@ -40,17 +43,44 @@ pub fn check(svg: &Svg) -> CheckResult {
         }
     }
 
-    let status = if overflowing == 0 {
+    let labels = geom::node_labels(&tree);
+    let too_wide: Vec<f32> = labels
+        .iter()
+        .map(|l| {
+            let ratio = if l.exact { 1.0 } else { FONT_WIDTH_RATIO };
+            l.label.w / ratio - l.node.w
+        })
+        .filter(|over| *over > OVERFLOW_ABS_FLOOR_PX)
+        .collect();
+
+    let mut faults = Vec::new();
+    if overflowing > 0 {
+        faults.push(format!(
+            "{overflowing} label(s) overflow viewBox; worst {worst:.0}px"
+        ));
+    }
+    if !too_wide.is_empty() {
+        let worst = too_wide.iter().copied().fold(0.0, f32::max);
+        faults.push(format!(
+            "{} label(s) wider than their node; worst {worst:.0}px",
+            too_wide.len()
+        ));
+    }
+    let status = if faults.is_empty() {
         Status::Pass
     } else {
         Status::Fail
     };
     let detail = if bboxes.is_empty() {
         "no labels".to_string()
-    } else if overflowing == 0 {
-        format!("{} label(s) within canvas", bboxes.len())
+    } else if faults.is_empty() {
+        format!(
+            "{} label(s) within canvas; {} compared with their node",
+            bboxes.len(),
+            labels.len()
+        )
     } else {
-        format!("{overflowing} label(s) overflow viewBox; worst {worst:.0}px")
+        faults.join("; ")
     };
     CheckResult {
         id: "label-overflow",
@@ -131,6 +161,123 @@ mod tests {
             run("tests/fixtures/label-near-edge.svg").status,
             Status::Pass
         );
+    }
+
+    fn svg(body: &str) -> CheckResult {
+        let raw = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300">{body}<g><rect x="800" y="200" width="80" height="60" fill="#eee"/></g></svg>"##
+        );
+        check(&Svg::parse(raw).unwrap())
+    }
+
+    /// `detail` of a drawing that passes, without the count for the canvas.
+    fn compared(r: &CheckResult) -> &str {
+        assert_eq!(r.status, Status::Pass, "{}", r.detail);
+        r.detail.split_once("; ").unwrap().1
+    }
+
+    /// D2: a label on a box, a circle, a container and a border, one below its box,
+    /// and one on a line.
+    #[test]
+    fn d2_labels_that_fit_their_node_pass() {
+        let r = run("tests/fixtures/label-node-d2.svg");
+        assert_eq!(compared(&r), "3 compared with their node");
+    }
+
+    #[test]
+    fn a_d2_label_wider_than_its_box_fails() {
+        let r = run("tests/fixtures/label-node-d2-wide.svg");
+        assert_eq!(r.status, Status::Fail);
+        assert_eq!(r.detail, "1 label(s) wider than their node; worst 172px");
+    }
+
+    /// PlantUML gives the width of each label, so 3 px too many are enough.
+    #[test]
+    fn a_plantuml_label_is_compared_exactly() {
+        let raw = std::fs::read_to_string("tests/fixtures/label-node-plantuml.svg").unwrap();
+        assert!(raw.contains(r#"width="199.8125""#) && raw.contains(r#"textLength="179.8125""#));
+        let with_box = |w: &str| {
+            let raw = raw.replace(r#"width="199.8125""#, &format!(r#"width="{w}""#));
+            check(&Svg::parse(raw).unwrap())
+        };
+        assert_eq!(
+            compared(&with_box("199.8125")),
+            "2 compared with their node"
+        );
+        assert_eq!(compared(&with_box("178.8")), "2 compared with their node");
+        let r = with_box("176.8");
+        assert_eq!(r.status, Status::Fail);
+        assert_eq!(r.detail, "1 label(s) wider than their node; worst 3px");
+    }
+
+    /// draw.io: tight labels on the left, on the right and in Arial Narrow, a box
+    /// that covers the label of another, and a line label over a smaller box.
+    #[test]
+    fn a_draw_io_label_is_compared_with_the_box_of_its_cell() {
+        let raw = std::fs::read_to_string("tests/fixtures/label-node-drawio.svg").unwrap();
+        let r = check(&Svg::parse(raw.clone()).unwrap());
+        assert_eq!(compared(&r), "8 compared with their node");
+
+        let narrow = raw.replacen(r#"width="134""#, r#"width="80""#, 1);
+        assert_ne!(narrow, raw);
+        let r = check(&Svg::parse(narrow).unwrap());
+        assert_eq!(r.status, Status::Fail);
+        assert!(
+            r.detail.starts_with("1 label(s) wider than their node"),
+            "{}",
+            r.detail
+        );
+    }
+
+    /// The label is much wider than the box in all these cases.
+    #[test]
+    fn labels_that_are_not_on_the_box_of_their_group_are_not_compared() {
+        let text = "a label that is much wider than its box";
+        let status = |body: String| compared(&svg(&body)).to_string();
+        let none = "0 compared with their node";
+        let rect = |w: u32, h: u32| {
+            format!(r##"<rect x="200" y="100" width="{w}" height="{h}" fill="#eee"/>"##)
+        };
+        // Beside, above and below the box.
+        for at in [
+            r#"x="250" y="130""#,
+            r#"x="100" y="90""#,
+            r#"x="100" y="160""#,
+        ] {
+            let body = format!("<g>{}<text {at}>{text}</text></g>", rect(40, 40));
+            assert_eq!(status(body), none, "{at}");
+        }
+        // Rotated, on a decoration, on an outline, and in another group.
+        let on = format!(r#"<text x="100" y="122">{text}</text>"#);
+        for body in [
+            format!(
+                r#"<g>{}<g transform="rotate(20 220 120)">{on}</g></g>"#,
+                rect(40, 40)
+            ),
+            format!("<g>{}{on}</g>", rect(10, 40)),
+            format!(
+                r##"<g><rect x="200" y="100" width="40" height="40" fill="none" stroke="#000"/>{on}</g>"##
+            ),
+            format!("<g>{}</g><g>{on}</g>", rect(40, 40)),
+            // On the background.
+            format!(
+                r##"<g><rect width="900" height="300" fill="#eee"/><text x="300" y="122">{text}</text></g>"##
+            ),
+        ] {
+            assert_eq!(status(body.clone()), none, "{body}");
+        }
+        let r = svg(&format!("<g>{}{on}</g>", rect(40, 40)));
+        assert_eq!(r.status, Status::Fail);
+    }
+
+    #[test]
+    fn both_faults_are_reported() {
+        let r = svg(
+            r##"<g><rect x="860" y="100" width="30" height="40" fill="#eee"/><text x="800" y="122">a label that leaves the image</text></g>"##,
+        );
+        assert_eq!(r.status, Status::Fail);
+        assert!(r.detail.contains("overflow viewBox"), "{}", r.detail);
+        assert!(r.detail.contains("wider than their node"), "{}", r.detail);
     }
 
     #[test]
