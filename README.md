@@ -47,18 +47,18 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   | `min-font-size`       | 1     | `html`: text below 8px; `markdown`: below 11px after scaling to the displayed width (at most 800 px). Inherited sizes, style sheets and transforms count                                                                                                                             |
   | `opaque-background`   | 1     | `markdown` only: no opaque `#ffffff` background in the root `<svg>` `style` attribute, and the first painted element is not an opaque `#ffffff` rectangle that covers the whole image. When the `style` of the root allows several colour schemes, each one must have the background |
   | `aspect-ratio`        | 2     | long/short ratio above 2.5, from `width`/`height` when present, else from the viewBox                                                                                                                                                                                                |
-  | `node-overlap`        | 2     | bounding-box overlap of unrelated nodes                                                                                                                                                                                                                                              |
+  | `node-overlap`        | 2     | bounding-box overlap of unrelated nodes. No layout check counts a box as a node when it is drawn more than once at the same place and no text lies wholly inside it (a PlantUML activation bar)                                                                                      |
   | `edge-crossings`      | 2     | edge–edge crossings in open whitespace                                                                                                                                                                                                                                               |
   | `edge-node-overlap`   | 2     | an edge routed through an unrelated node                                                                                                                                                                                                                                             |
   | `label-overflow`      | 2     | label text clipped at the viewBox edge                                                                                                                                                                                                                                               |
 
   Layer-2 geometry is computed from the rendered SVG via `usvg` (resolved
   geometry + transforms) with hand-rolled bezier-flattening / segment math — no
-  vision, near-zero cost. `label-overflow` and `min-font-size` read the text
-  with an embedded metrics font, so the results are the same on every platform.
-  `min-font-size` does not read HTML labels (`<foreignObject>`), text in an
-  embedded image, or a size that uses `var()`, `calc()`, `rem` or a `@media`
-  rule.
+  vision, near-zero cost. `label-overflow`, `min-font-size` and, for a box drawn
+  more than once, the other layout checks read the text with an embedded metrics
+  font, so the results are the same on every platform. `min-font-size` does not
+  read HTML labels (`<foreignObject>`), text in an embedded image, or a size
+  that uses `var()`, `calc()`, `rem` or a `@media` rule.
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and

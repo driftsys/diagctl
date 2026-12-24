@@ -179,11 +179,42 @@ pub fn model(svg: &Svg) -> Vec<Element> {
         .collect()
 }
 
+/// Boxes of the nodes. A box that is drawn more than once at the same place is
+/// left out when no text lies wholly inside it: PlantUML draws an activation bar
+/// this way (not with `!pragma teoz`), and messages, notes, frames and nested
+/// bars cross the bars on purpose. Text is measured with the bundled font, and
+/// HTML labels in a `<foreignObject>` are not seen.
 pub fn nodes(svg: &Svg) -> Vec<BBox> {
-    model(svg)
+    let nodes: Vec<BBox> = model(svg)
         .into_iter()
         .filter(|e| e.kind == Kind::Node)
         .map(|e| e.bbox)
+        .collect();
+    let twice = |n: &BBox| nodes.iter().filter(|o| *o == n).count() > 1;
+    if !nodes.iter().any(twice) {
+        return nodes;
+    }
+    // `svg.tree` has no text, because it is built without a font.
+    let Ok(shaped) = crate::svg::shaped_tree(svg) else {
+        return nodes;
+    };
+    let texts = text_boxes(shaped.root());
+    nodes
+        .iter()
+        .filter(|n| !twice(n) || texts.iter().any(|t| n.contains(t)))
+        .copied()
+        .collect()
+}
+
+/// Bounds of every text under `g`.
+pub fn text_boxes(g: &Group) -> Vec<BBox> {
+    g.children()
+        .iter()
+        .flat_map(|n| match n {
+            Node::Group(g) => text_boxes(g),
+            Node::Text(t) => vec![rect_to_bbox(t.abs_bounding_box())],
+            _ => Vec::new(),
+        })
         .collect()
 }
 
