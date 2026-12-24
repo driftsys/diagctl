@@ -130,28 +130,30 @@ fn is_image(n: &Node) -> bool {
     }
 }
 
+/// Bounds of the children of `g` that paint something. `ts` is the absolute
+/// transform of `g` itself.
+fn painted_union(g: &Group, ts: Transform) -> Option<BBox> {
+    g.children()
+        .iter()
+        .filter_map(|c| painted_bbox(c, ts))
+        .reduce(|a, b| a.union(&b))
+}
+
 /// Bounds of the content of `n` that paints something.
 fn painted_bbox(n: &Node, ts: Transform) -> Option<BBox> {
     match n {
         Node::Group(g) if g.opacity().get() > 0.0 => {
             let ts = ts.pre_concat(g.transform());
-            let bbox = g
-                .children()
-                .iter()
-                .filter_map(|c| painted_bbox(c, ts))
-                .reduce(|a, b| a.union(&b))?;
+            let mut bbox = painted_union(g, ts)?;
             // An image often shows only a part of its content: usvg adds a clip
             // for `preserveAspectRatio="… slice"`. Clips of shapes are ignored.
-            let clip = g.clip_path().filter(|_| is_image(n));
-            clip.map_or(Some(bbox), |clip| {
-                let ts = ts.pre_concat(clip.transform());
-                clip.root()
-                    .children()
-                    .iter()
-                    .filter_map(|c| painted_bbox(c, ts))
-                    .reduce(|a, b| a.union(&b))
-                    .and_then(|clip| bbox.intersection(&clip))
-            })
+            let mut clip = g.clip_path().filter(|_| is_image(n));
+            while let Some(c) = clip {
+                let area = painted_union(c.root(), ts.pre_concat(c.transform()))?;
+                bbox = bbox.intersection(&area)?;
+                clip = c.clip_path();
+            }
+            Some(bbox)
         }
         Node::Path(p) if paints(p) => path_bbox(p, ts),
         Node::Image(i) if i.is_visible() => i.bounding_box().transform(ts).map(rect_to_bbox),
@@ -630,6 +632,20 @@ mod place_tests {
         assert_eq!(clipped(image, moved), [[20, 20, 130, 60]]);
         // The clip hides the whole image.
         assert_eq!(clipped(slice, &rect(500, 10)), [[20, 20, 100, 60]]);
+    }
+
+    #[test]
+    fn a_clip_that_has_a_clip_ends_at_both() {
+        // The transform of the first clip does not move the second one.
+        let shown = |second_x: u32| {
+            boxes(&format!(
+                r##"<clipPath id="d"><rect x="{second_x}" y="30" width="20" height="40"/></clipPath><clipPath id="c" transform="translate(100 0)" clip-path="url(#d)"><rect y="30" width="400" height="40"/></clipPath>{}"##,
+                with_image(r##"x="100" y="30" width="400" height="40" clip-path="url(#c)""##)
+            ))
+        };
+        assert_eq!(shown(120), [[20, 20, 120, 60]]);
+        // Outside the first clip: the image is hidden.
+        assert_eq!(shown(20), [[20, 20, 100, 60]]);
     }
 
     #[test]
