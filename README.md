@@ -62,17 +62,25 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   `clip-path` that shows a `<symbol>` with visible overflow, and for a `<use>`
   with a `transform` when the root has no `viewBox`, `width` and `height`.
 
-  For a node, `label-overflow` compares widths only, for labels that lie on a
-  filled box in the same draw.io cell or in the same group (`<g>`) of the
+  For a node, `label-overflow` compares the width of a label with the width of
+  the filled shapes in the same draw.io cell or in the same group (`<g>`) of the
   drawing. It uses the exact width that PlantUML writes (`textLength`). For
-  other text, whose real font can be narrower than the embedded one, it divides
-  the measured width by 1.5, so it misses a label that is only a little too
-  wide. A result without a fault says how many labels were compared. Not
-  compared are the labels of lines, labels beside, above or below their box or
-  on its upper edge, rotated labels, HTML labels, and labels that have no group
-  with their box, such as notes in a PlantUML sequence diagram, activity
-  diagrams and mind maps. A draw.io block arrow (`flexArrow`) counts as a box
-  when its label is plain text without a background.
+  other text the real font can be narrower than the embedded one, so a label
+  fails only when its measured width is more than 1.5 times the width of the
+  node. A result without a fault says how many labels were compared. The check
+  does not see every label that is too wide:
+
+  - A label must cross the middle of its box from left to right, and half of its
+    height must lie on the box. A label beside, above or below the box is not
+    compared, and one on the edge can be.
+  - Rotated labels, HTML labels and labels of lines are not compared.
+  - Labels that have no group with their box are not compared: notes in a
+    PlantUML sequence diagram, activity diagrams, mind maps, and a drawing whose
+    only content is one group. Nor is a box that covers at least 95% of the
+    image.
+  - The background colour of a draw.io label counts as a part of its box. A
+    block arrow (`flexArrow`) with a label without background counts as a box,
+    and can fail although it looks right.
 
 - **`optimize`** — a conservative SVGO-style pass that keeps every pixel.
   `diagctl optimize FILE... [--write]` deletes only what no renderer reads and

@@ -401,8 +401,9 @@ pub enum LabelWidth {
 /// cell, or in the same top-level group of the drawing. Its position does not
 /// decide, because the label of a line can lie on an unrelated node.
 ///
-/// Left out are the labels of lines and decorations, labels beside, above or below
-/// their box, and rotated labels.
+/// Left out are the labels of lines and decorations, labels that do not cross the
+/// middle of their box or whose middle is above or below it, and rotated labels. When
+/// the drawing has only one group, its shapes and labels count as separate elements.
 pub fn node_labels(tree: &usvg::Tree) -> Vec<NodeLabel> {
     let canvas_area = tree.size().width() * tree.size().height();
     let root = tree.root();

@@ -179,8 +179,8 @@ mod tests {
         r.detail.split_once("; ").unwrap().1
     }
 
-    /// D2: labels on a box, a circle and a container are compared. Those on the upper
-    /// edge of a box, below a box and on a line are not.
+    /// D2: labels on a box, a circle and a container are compared. Those below a box and
+    /// on a line are not, nor is the one on an edge, whose middle is just above it.
     #[test]
     fn d2_labels_that_fit_their_node_pass() {
         let r = run("tests/fixtures/label-node-d2.svg");
@@ -232,7 +232,7 @@ mod tests {
         );
     }
 
-    /// The label is much wider than the box in all these cases.
+    /// The label is much wider than the box in all these cases, except on the background.
     #[test]
     fn labels_that_are_not_on_the_box_of_their_group_are_not_compared() {
         let text = "a label that is much wider than its box";
