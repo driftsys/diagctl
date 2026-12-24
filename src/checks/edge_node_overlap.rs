@@ -90,8 +90,8 @@ mod tests {
     }
 
     #[test]
-    fn edge_through_an_unlabelled_box_fails_unless_it_is_drawn_twice() {
-        let bar = r##"<rect x="100" y="50" width="10" height="100" fill="#fff" stroke="#000"/>"##;
+    fn edge_through_a_wide_unlabelled_box_fails_unless_it_is_drawn_twice() {
+        let bar = r##"<rect x="100" y="50" width="20" height="100" fill="#fff" stroke="#000"/>"##;
         let line = r##"<path d="M20 90L300 90" fill="none" stroke="#000"/>"##;
         for (bars, status) in [
             (bar.to_string(), Status::Fail),
@@ -101,6 +101,18 @@ mod tests {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{bars}{line}</svg>"#
             );
             assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{bars}");
+        }
+    }
+
+    #[test]
+    fn a_line_may_cross_a_thin_box() {
+        for (width, status) in [(10, Status::Pass), (11, Status::Fail)] {
+            let raw = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+                <rect x="100" y="50" width="{width}" height="100"/>
+                <path d="M20 90L300 90" fill="none" stroke="#000"/></svg>"##
+            );
+            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{width}");
         }
     }
 

@@ -147,7 +147,7 @@ pub fn shaped_tree(svg: &Svg) -> anyhow::Result<usvg::Tree> {
 
 /// usvg options whose font DB holds only the bundled font, which every
 /// `font-family` resolves to. Used by `label-overflow`, `min-font-size`,
-/// `geom::nodes` and the `optimize` pixel-parity check, so that text is shaped and rendered the same
+/// the boxes of `geom` and the `optimize` pixel-parity check, so that text is shaped and rendered the same
 /// way on every platform. Text without a size is 16 px, as in browsers.
 pub fn bundled_font_options() -> usvg::Options<'static> {
     let mut opt = usvg::Options::default();

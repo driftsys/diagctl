@@ -69,13 +69,15 @@ mod tests {
         assert_eq!(r.detail, "4 node(s), no overlapping pairs");
     }
 
-    /// PlantUML draws each activation bar twice (not with teoz). Nested bars, notes and frames
-    /// overlap the bars on purpose.
+    /// Nested bars, notes and frames overlap the activation bars on purpose, and the
+    /// label of a divider overlaps its strip.
     #[test]
-    fn plantuml_activation_bars_pass() {
+    fn plantuml_bars_and_dividers_pass() {
         for (name, nodes) in [
             ("plantuml-activation", 4),
-            ("plantuml-activation-frames", 10),
+            ("plantuml-activation-frames", 9),
+            ("plantuml-activation-teoz", 4),
+            ("plantuml-divider", 5),
         ] {
             let svg = load(Path::new(&format!("tests/fixtures/{name}.svg"))).unwrap();
             let r = check(&svg);
@@ -84,6 +86,24 @@ mod tests {
                 format!("{nodes} node(s), no overlapping pairs"),
                 "{name}"
             );
+        }
+    }
+
+    /// The place makes the width of the box inexact in `f32`.
+    #[test]
+    fn a_box_of_up_to_10_px_counts_only_with_a_label_in_it() {
+        let label = r#"<text x="62" y="73" font-size="6">Label</text>"#;
+        for (size, label, status) in [
+            (r#"width="10" height="60""#, "", Status::Pass),
+            (r#"width="60" height="10""#, "", Status::Pass),
+            (r#"width="60" height="10""#, label, Status::Fail),
+            (r#"width="10.1" height="60""#, "", Status::Fail),
+            (r#"width="60" height="10.1""#, "", Status::Fail),
+        ] {
+            let body = format!(
+                r#"{BOX}<rect x="54.505" y="65" {size}/>{label}<rect x="200" y="200" width="99" height="60"/>"#
+            );
+            assert_eq!(status_of(&body), status, "{size} {label}");
         }
     }
 
@@ -148,7 +168,7 @@ mod tests {
 
     #[test]
     fn a_box_drawn_twice_does_not_hide_other_overlaps() {
-        let bar = r#"<rect x="300" y="100" width="10" height="100"/>"#.repeat(2);
+        let bar = r#"<rect x="300" y="100" width="20" height="100"/>"#.repeat(2);
         let second = r#"<rect x="90" y="10" width="100" height="60"/>"#;
         assert_eq!(status_of(&format!("{BOX}{second}{bar}")), Status::Fail);
     }
