@@ -228,6 +228,51 @@ mod tests {
         }
     }
 
+    /// Exports of draw.io, which adds an invisible background next to the group
+    /// that holds the drawing. The second has a white rectangle behind it.
+    #[test]
+    fn drawio_overlaps_fail() {
+        for name in ["drawio-overlap", "drawio-overlap-background"] {
+            let svg = load(Path::new(&format!("tests/fixtures/{name}.svg"))).unwrap();
+            let r = check(&svg);
+            assert_eq!(r.status, Status::Fail, "{name}");
+            assert_eq!(
+                r.detail, "1 overlapping node pair(s) among 2 nodes",
+                "{name}"
+            );
+        }
+    }
+
+    /// The boxes in `<g>` are found only when the shape next to it is a background
+    /// or paints nothing.
+    #[test]
+    fn a_background_does_not_hide_the_drawing_next_to_it() {
+        let drawing = format!(r#"<g>{BOX}<rect x="90" y="10" width="100" height="60"/></g>"#);
+        let all = r#"width="400" height="300""#;
+        for (other, status) in [
+            (format!("<rect {all}/>"), Status::Fail),
+            (format!(r#"<rect {all} fill="none"/>"#), Status::Fail),
+            (format!(r#"<rect {all} fill-opacity="0"/>"#), Status::Fail),
+            (format!(r#"<g opacity="0"><rect {all}/></g>"#), Status::Fail),
+            (format!("<rect {all}/>").repeat(2), Status::Fail),
+            // Another part of the drawing: `<g>` is one unit of several.
+            (
+                r#"<rect x="200" y="200" width="90" height="60"/>"#.to_string(),
+                Status::Pass,
+            ),
+            (
+                r#"<g><rect x="200" y="200" width="90" height="60"/></g>"#.to_string(),
+                Status::Pass,
+            ),
+        ] {
+            for body in [format!("{other}{drawing}"), format!("{drawing}{other}")] {
+                assert_eq!(status_of(&body), status, "{body}");
+            }
+            let nested = format!(r#"<g transform="scale(1)"><g>{other}{drawing}</g></g>"#);
+            assert_eq!(status_of(&nested), status, "{nested}");
+        }
+    }
+
     #[test]
     fn overlap_fixture_fails() {
         let svg = load(Path::new("tests/fixtures/overlap.svg")).unwrap();

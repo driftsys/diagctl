@@ -48,6 +48,18 @@ fn point_near(p: seg::Point, n: &BBox) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drawio_line_through_a_box_fails() {
+        let svg = crate::svg::load(std::path::Path::new(
+            "tests/fixtures/drawio-line-through-box.svg",
+        ))
+        .unwrap();
+        let r = check(&svg);
+        assert_eq!(r.status, Status::Fail);
+        assert_eq!(r.detail, "1 edge-through-unrelated-node case(s)");
+    }
+
     use crate::svg::load;
     use std::path::Path;
 

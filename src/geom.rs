@@ -177,19 +177,34 @@ fn for_each_path(n: &Node, ts: Transform, f: &mut impl FnMut(&usvg::Path, Transf
     }
 }
 
-/// Descend through trivial single-child wrapper groups to the diagram "content"
-/// group. Returns it with its absolute transform.
-fn content_group(root: &Group) -> (&Group, Transform) {
-    let mut g = root;
-    let mut ts = root.transform();
-    while g.children().len() == 1 {
-        match &g.children()[0] {
-            Node::Group(inner) => g = inner.as_ref(),
-            _ => break,
-        }
+/// Descend through wrapper groups to the group that holds the diagram content.
+/// A wrapper is the only child of its parent that paints something, apart from
+/// backgrounds: draw.io and usvg put one next to the wrapper. Returns the group
+/// with its absolute transform.
+fn content_group(svg: &Svg) -> (&Group, Transform) {
+    let mut g = svg.tree.root();
+    let mut ts = g.transform();
+    loop {
+        let mut content = g.children().iter().filter(|n| {
+            painted_bbox(n, ts).is_some_and(|b| {
+                !matches!(n, Node::Path(_)) || !is_background(b.area(), canvas_area(svg))
+            })
+        });
+        let (Some(Node::Group(inner)), None) = (content.next(), content.next()) else {
+            return (g, ts);
+        };
+        g = inner;
         ts = ts.pre_concat(g.transform());
     }
-    (g, ts)
+}
+
+fn canvas_area(svg: &Svg) -> f32 {
+    let size = svg.tree.size();
+    size.width() * size.height()
+}
+
+fn is_background(area: f32, canvas_area: f32) -> bool {
+    area >= BG_CANVAS_FRACTION * canvas_area
 }
 
 fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
@@ -217,7 +232,7 @@ fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
             has_open_stroke = true;
         }
     });
-    let kind = if max_filled >= BG_CANVAS_FRACTION * canvas_area {
+    let kind = if is_background(max_filled, canvas_area) {
         Kind::Background
     } else if bbox.area() > 0.0 && max_filled >= NODE_FILL_FRACTION * bbox.area() {
         Kind::Node
@@ -230,9 +245,8 @@ fn classify(unit: &Node, ts: Transform, canvas_area: f32) -> Element {
 }
 
 pub fn model(svg: &Svg) -> Vec<Element> {
-    let size = svg.tree.size();
-    let canvas_area = size.width() * size.height();
-    let (content, ts) = content_group(svg.tree.root());
+    let canvas_area = canvas_area(svg);
+    let (content, ts) = content_group(svg);
     content
         .children()
         .iter()
@@ -343,9 +357,8 @@ fn edge_polyline(unit: &Node, ts: Transform) -> Option<Vec<Point>> {
 
 /// Flattened absolute polylines for every classified edge unit.
 pub fn edges(svg: &Svg) -> Vec<Vec<Point>> {
-    let size = svg.tree.size();
-    let canvas_area = size.width() * size.height();
-    let (content, ts) = content_group(svg.tree.root());
+    let canvas_area = canvas_area(svg);
+    let (content, ts) = content_group(svg);
     let mut out = Vec::new();
     for u in content.children() {
         if classify(u, ts, canvas_area).kind == Kind::Edge {
