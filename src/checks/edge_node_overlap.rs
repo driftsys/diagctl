@@ -48,34 +48,33 @@ fn point_near(p: seg::Point, n: &BBox) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_drawio_line_through_a_box_fails() {
-        let svg = crate::svg::load(std::path::Path::new(
-            "tests/fixtures/drawio-line-through-box.svg",
-        ))
-        .unwrap();
-        let r = check(&svg);
-        assert_eq!(r.status, Status::Fail);
-        assert_eq!(r.detail, "1 edge-through-unrelated-node case(s)");
-    }
-
-    /// The line crosses the filled container that holds the box.
-    #[test]
-    fn a_line_across_a_drawio_container_passes() {
-        let svg = Svg::parse(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g data-cell-id="1">
-            <g data-cell-id="c"><rect x="100" y="50" width="200" height="200"/>
-            <g data-cell-id="b"><rect x="150" y="150" width="60" height="40"/></g></g>
-            <g data-cell-id="e"><path d="M 10 80 L 390 80" fill="none" stroke="#000"/></g></g></svg>"##
-                .to_string(),
-        )
-        .unwrap();
-        assert_eq!(check(&svg).status, Status::Pass);
-    }
-
     use crate::svg::load;
     use std::path::Path;
+
+    fn detail_of(name: &str) -> String {
+        let path = format!("tests/fixtures/{name}.svg");
+        check(&load(Path::new(&path)).unwrap()).detail
+    }
+
+    /// The second line has a label with a background, which is a cell of its own.
+    #[test]
+    fn a_drawio_line_through_a_box_fails() {
+        for name in ["drawio-line-through-box", "drawio-labelled-line"] {
+            assert_eq!(
+                detail_of(name),
+                "1 edge-through-unrelated-node case(s)",
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn drawio_lines_may_cross_a_container() {
+        assert_eq!(
+            detail_of("drawio-outlines"),
+            "0 edge-through-unrelated-node case(s)"
+        );
+    }
 
     #[test]
     fn d2_clean_passes() {

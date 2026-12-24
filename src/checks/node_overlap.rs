@@ -266,18 +266,11 @@ mod tests {
                 format!("{}{}", cell(&(one.clone() + &apart)), rect(120, 60, 60)),
                 Status::Pass,
             ),
-            // A group that is no cell, such as a link, between two cells.
+            // A group that is no cell around a cell.
             (
                 format!(
                     r#"{one}<g transform="translate(-60,0)">{}</g>"#,
                     rect(150, 100, 60)
-                ),
-                Status::Fail,
-            ),
-            // The box of the first cell is in a group that also holds a cell.
-            (
-                format!(
-                    r#"<g data-cell-id="a"><g>{BOX}<g data-cell-id="b"><path d="M0 0L9 9" fill="none"/></g></g></g>{over}"#
                 ),
                 Status::Fail,
             ),
@@ -304,6 +297,38 @@ mod tests {
     #[test]
     fn a_cell_with_an_id_is_read() {
         let body = format!(r#"<g id="x" data-cell-id="a">{BOX}</g>"#);
+        assert_eq!(status_of(&body), Status::Pass);
+    }
+
+    #[test]
+    fn a_style_sheet_can_select_drawio_cells() {
+        let body = format!(
+            r#"<style>[data-cell-id="b"] rect {{ visibility: hidden }}</style>
+            <g data-cell-id="a">{BOX}</g>
+            <g data-cell-id="b"><rect x="90" y="10" width="100" height="60"/></g>"#
+        );
+        assert_eq!(status_of(&body), Status::Pass);
+    }
+
+    #[test]
+    fn a_group_with_another_id_is_no_cell() {
+        let body = format!(
+            r#"<g id="a">{BOX}<g id="b"><rect x="90" y="5" width="40" height="30"/></g></g>
+            <rect x="200" y="200" width="90" height="60"/>"#
+        );
+        let raw = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{body}</svg>"#
+        );
+        let r = check(&Svg::parse(raw).unwrap());
+        assert_eq!(r.detail, "2 node(s), no overlapping pairs");
+    }
+
+    #[test]
+    fn a_hidden_drawio_layer_is_not_compared() {
+        let body = format!(
+            r#"<g data-cell-id="a">{BOX}</g><g opacity="0"><g data-cell-id="b">
+            <rect x="90" y="10" width="100" height="60"/></g></g>"#
+        );
         assert_eq!(status_of(&body), Status::Pass);
     }
 

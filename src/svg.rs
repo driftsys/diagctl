@@ -71,17 +71,26 @@ impl Svg {
     }
 }
 
-/// The start of the id that `Svg::tree` gives to the group of a draw.io cell.
-pub const CELL_ID_PREFIX: &str = "diagctl-cell-";
+/// The ids that `Svg::tree` gives to the group of a draw.io cell and to the path
+/// of a draw.io line.
+pub const CELL_ID: &str = "diagctl-cell";
+pub const LINE_ID: &str = "diagctl-line";
 
-/// Turns the `data-cell-id` of draw.io into an `id`, because usvg keeps no other
-/// attribute. `raw` is unchanged when an element has both.
+/// Adds ids to a draw.io export, because usvg keeps no other attribute. Only the
+/// path of a line has `pointer-events="stroke"`. `raw` is unchanged when an element
+/// that needs an id has one.
 fn mark_cells<'a>(raw: &'a str, doc: &roxmltree::Document) -> Cow<'a, str> {
-    let has_both = |n: roxmltree::Node| n.has_attribute("data-cell-id") && n.has_attribute("id");
-    if !raw.contains(" data-cell-id=\"") || doc.descendants().any(has_both) {
+    const CELL: &str = " data-cell-id=\"";
+    const LINE: &str = " pointer-events=\"stroke\"";
+    let has_id = |n: roxmltree::Node| {
+        n.has_attribute("id")
+            && (n.has_attribute("data-cell-id") || n.attribute("pointer-events") == Some("stroke"))
+    };
+    if !raw.contains(CELL) || doc.descendants().any(has_id) {
         return raw.into();
     }
-    raw.replace(" data-cell-id=\"", &format!(" id=\"{CELL_ID_PREFIX}"))
+    raw.replace(CELL, &format!(" id=\"{CELL_ID}\"{CELL}"))
+        .replace(LINE, &format!(" id=\"{LINE_ID}\"{LINE}"))
         .into()
 }
 

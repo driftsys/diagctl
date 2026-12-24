@@ -51,10 +51,12 @@ fn point_near_any_node(p: seg::Point, nodes: &[BBox]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::svg::load;
+    use std::path::Path;
 
     fn detail_of(name: &str) -> String {
         let path = format!("tests/fixtures/{name}.svg");
-        check(&crate::svg::load(std::path::Path::new(&path)).unwrap()).detail
+        check(&load(Path::new(&path)).unwrap()).detail
     }
 
     #[test]
@@ -65,7 +67,33 @@ mod tests {
         );
     }
 
-    /// Lines to a box in a swimlane, to a UML class and across a dashed boundary.
+    /// The label is a cell of its own, or part of the cell of the line. It is no
+    /// box that hides the crossing, and it does not make the line a box.
+    #[test]
+    fn a_label_does_not_hide_a_drawio_crossing() {
+        let line = |d: &str, label: &str| {
+            format!(
+                r##"<g data-cell-id="e"><path d="{d}" fill="none" stroke="#000" pointer-events="stroke"/>{label}</g>"##
+            )
+        };
+        let back = r##"<rect x="80" y="90" width="40" height="20" fill="#fff"/>"##;
+        for label in [
+            String::new(),
+            format!(r#"<g data-cell-id="l">{back}</g>"#),
+            r##"<rect x="150" y="10" width="190" height="180" fill="#fff"/>"##.to_string(),
+        ] {
+            let raw = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{}{}</svg>"#,
+                line("M 10 100 L 200 100", &label),
+                line("M 100 10 L 100 200", "")
+            );
+            let r = check(&Svg::parse(raw).unwrap());
+            assert_eq!(r.status, Status::Fail, "{label}");
+        }
+    }
+
+    /// Lines to a box in a swimlane, to UML classes, across boundaries and between
+    /// lifelines, and a frame.
     #[test]
     fn drawio_outlines_are_no_lines() {
         assert_eq!(
@@ -73,44 +101,6 @@ mod tests {
             "0 open-space edge crossing(s)"
         );
     }
-
-    #[test]
-    fn a_drawio_outline_without_a_close_command_is_no_line() {
-        for (outline, status) in [
-            ("M 10 10 L 110 10 L 110 70 L 10 70 L 10 10", Status::Pass),
-            // The sketch style.
-            (
-                "M 10 10 L 110 12 M 110 10 L 108 70 M 110 70 L 10 69",
-                Status::Pass,
-            ),
-            ("M 10 10 L 110 10 L 110 70 L 10 70", Status::Fail),
-        ] {
-            let raw = format!(
-                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
-                <g data-cell-id="a"><path d="{outline}" fill="none" stroke="#000"/></g>
-                <g data-cell-id="e"><path d="M 60 40 L 300 40" fill="none" stroke="#000"/></g></svg>"##
-            );
-            assert_eq!(check(&Svg::parse(raw).unwrap()).status, status, "{outline}");
-        }
-    }
-
-    /// The label of a line is a cell in the cell of the line.
-    #[test]
-    fn a_drawio_line_with_a_label_is_a_line() {
-        let line = |d: &str| {
-            format!(
-                r##"<g data-cell-id="e"><path d="{d}" fill="none" stroke="#000"/><g data-cell-id="l"><g/></g></g>"##
-            )
-        };
-        let raw = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">{}{}</svg>"#,
-            line("M 10 10 L 200 200"),
-            line("M 10 200 L 200 10")
-        );
-        assert_eq!(check(&Svg::parse(raw).unwrap()).status, Status::Fail);
-    }
-    use crate::svg::load;
-    use std::path::Path;
 
     /// The invisible line is in a group with a shorter visible one.
     #[test]

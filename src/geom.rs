@@ -251,6 +251,18 @@ fn units(svg: &Svg) -> Vec<(Unit<'_>, Element)> {
     if has_cell(root) {
         let mut out = Vec::new();
         collect_cells(root, Transform::default(), canvas_area, &mut out);
+        // A box with other boxes on it is a container too.
+        let boxes: Vec<BBox> = out
+            .iter()
+            .filter(|(_, e)| e.kind == Kind::Node)
+            .map(|(_, e)| e.bbox)
+            .collect();
+        let holds = |a: &BBox| boxes.iter().any(|b| a.contains(b) && a != b);
+        for (_, e) in &mut out {
+            if e.kind == Kind::Node && holds(&e.bbox) {
+                e.kind = Kind::Other;
+            }
+        }
         return out;
     }
     let (content, ts) = content_group(root);
@@ -266,7 +278,7 @@ fn units(svg: &Svg) -> Vec<(Unit<'_>, Element)> {
 }
 
 fn is_cell(g: &Group) -> bool {
-    g.id().starts_with(crate::svg::CELL_ID_PREFIX)
+    g.id() == crate::svg::CELL_ID
 }
 
 fn has_cell(g: &Group) -> bool {
@@ -277,7 +289,8 @@ fn has_cell(g: &Group) -> bool {
 }
 
 /// Add the draw.io cells in `g` to `out`, and return the parts of `g` that belong
-/// to no cell in it. Layers and containers are cells that hold other cells.
+/// to no cell in it. A cell that holds other cells is a layer, a container or a
+/// line with labels.
 fn collect_cells<'a>(
     g: &'a Group,
     ts: Transform,
@@ -287,51 +300,31 @@ fn collect_cells<'a>(
     let ts = ts.pre_concat(g.transform());
     let mut parts = Vec::new();
     for n in g.children() {
-        let Node::Group(inner) = n else {
-            parts.push((n, ts));
-            continue;
+        let inner = match n {
+            Node::Group(g) if g.opacity().get() > 0.0 && has_cell(g) => g,
+            _ => {
+                parts.push((n, ts));
+                continue;
+            }
         };
-        if !has_cell(inner) {
-            parts.push((n, ts));
-            continue;
-        }
         let first = out.len();
         let own = collect_cells(inner, ts, canvas_area, out);
         if !is_cell(inner) {
-            parts.extend(own);
             continue;
         }
         let mut element = classify(&own, canvas_area);
-        // Lines enter and cross a container on purpose. The label of a line is
-        // a cell in the cell of the line, but it is no node.
-        let holds_node = out[first..].iter().any(|(_, e)| e.kind == Kind::Node);
-        let is_outline = element.kind == Kind::Edge && !has_open_line(&own);
-        if holds_node || is_outline {
+        let mut is_line = false;
+        for_each_unit_path(&own, &mut |p, _| is_line |= p.id() == crate::svg::LINE_ID);
+        if is_line {
+            element.kind = Kind::Edge;
+            out.truncate(first);
+        } else if element.kind == Kind::Edge || out.len() > first {
+            // An outline, or a container, which lines enter and cross on purpose.
             element.kind = Kind::Other;
         }
         out.push((own, element));
     }
     parts
-}
-
-/// Whether the unit has a line that is no outline. An outline returns to its
-/// start, has several strokes (the sketch style), or has the same two ends as
-/// another path: the body of a swimlane and its title bar.
-fn has_open_line(unit: &Unit) -> bool {
-    let mut ends = Vec::new();
-    for_each_unit_path(unit, &mut |p, ts| {
-        let is_start = |s: &PathSegment| matches!(s, PathSegment::MoveTo(_));
-        let closed = p.data().segments().last() == Some(PathSegment::Close)
-            || p.data().segments().filter(is_start).count() > 1;
-        let line = path_to_polyline(p, ts);
-        if let (false, Some(first), Some(last)) = (closed, line.first(), line.last()) {
-            ends.push((p.fill().is_none(), (first.x, first.y), (last.x, last.y)));
-        }
-    });
-    ends.iter().any(|&(line, a, b)| {
-        let same = |e: &&(bool, _, _)| (e.1, e.2) == (a, b);
-        line && a != b && ends.iter().filter(same).count() == 1
-    })
 }
 
 pub fn model(svg: &Svg) -> Vec<Element> {
