@@ -24,7 +24,8 @@ just release-tag  # after that branch is merged: tag the release commit and push
 
 CI (`.github/workflows/ci.yml`) runs each gate through its `just` recipe, and
 also cross-compiles the musl release targets with `cargo zigbuild`. Releases are
-built by cargo-dist (`release.yml`) on a `v*` tag.
+built by cargo-dist (`release.yml`) on a `v*` tag; `publish-crate.yml` then
+publishes the crate to crates.io.
 
 ## Agent skill
 
