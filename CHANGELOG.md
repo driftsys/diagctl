@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.2] (2026-12-25)
+
+### Features
+
+- **freshness:** check that each SVG matches its source ([#70]) ([0b26284]),
+  closes [#16]
+- **check:** find labels that are wider than their node ([#69]) ([95c9792]),
+  closes [#18]
+
+[0.3.2]: https://github.com/driftsys/diagctl/compare/v0.3.1...v0.3.2
+[0b26284]: https://github.com/driftsys/diagctl/commit/0b26284
+[#70]: https://github.com/driftsys/diagctl/issues/70
+[#16]: https://github.com/driftsys/diagctl/issues/16
+[95c9792]: https://github.com/driftsys/diagctl/commit/95c9792
+[#69]: https://github.com/driftsys/diagctl/issues/69
+[#18]: https://github.com/driftsys/diagctl/issues/18
+
 ## [0.3.1] (2026-12-24)
 
 ### Bug Fixes
