@@ -46,6 +46,22 @@ image yourself.
 `html` is the default, and it passes diagrams that are unreadable in Markdown.
 Always name the target.
 
+## Check an existing diagram against its source
+
+`diagctl freshness docs/flow.svg` renders the source again and fails when the
+SVG no longer matches it. It needs the renderer, and it changes no file. Use it
+for an SVG that you did not just render.
+
+- Pass the options that the SVG was rendered with, for example
+  `--drawio-args "--svg-theme light"`. Without them, the SVG is reported as
+  stale.
+- `FAIL` prints the command that writes the SVG again. Before you run it, check
+  that the options are right, and afterwards look at the image.
+- Another renderer version or another operating system can also give `FAIL`. If
+  the source did not change, tell the user instead of rendering again.
+- Do not run it on a source that you do not trust: the renderer can read local
+  files.
+
 ## Fix a failure
 
 | Check                 | Fix in the source                                                                                                                      |

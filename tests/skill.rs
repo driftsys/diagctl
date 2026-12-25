@@ -41,6 +41,11 @@ fn run(dir: &Path, line: &str) -> (i32, String) {
     for var in GIT_VARS {
         cmd.env_remove(var);
     }
+    // `freshness` runs the fake renderer, which cargo builds with the tests.
+    let fake = Path::new(env!("CARGO_BIN_EXE_diagctl"))
+        .with_file_name("examples")
+        .join(format!("fake_renderer{}", std::env::consts::EXE_SUFFIX));
+    cmd.env("DIAGCTL_PLANTUML", fake);
     let out = cmd.args(words).current_dir(dir).output().unwrap();
     (
         out.status.code().unwrap(),
@@ -82,9 +87,9 @@ fn inline_commands_are_accepted() {
         .flat_map(|line| line.split('`').skip(1).step_by(2))
         .filter(|code| code.starts_with("diagctl "))
         .collect();
-    assert_eq!(commands.len(), 3, "{commands:?}");
+    assert_eq!(commands.len(), 4, "{commands:?}");
     for command in commands {
-        let line = if command.ends_with("--help") {
+        let line = if command.ends_with("--help") || command.ends_with(".svg") {
             command.to_string()
         } else {
             format!("{command} docs/flow.svg")

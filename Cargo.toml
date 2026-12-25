@@ -9,7 +9,7 @@ readme = "README.md"
 keywords = ["svg", "diagram", "lint", "cli", "documentation"]
 categories = ["command-line-utilities", "development-tools"]
 # assets/ stays: src/svg.rs embeds the font via include_bytes!.
-exclude = ["tests/fixtures/", ".github/"]
+exclude = ["tests/fixtures/", "examples/", ".github/"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -22,6 +22,9 @@ anstyle = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 resvg = { version = "0.45", default-features = false, features = ["text"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 assert_cmd = "2"

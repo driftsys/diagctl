@@ -8,6 +8,7 @@ mod optimize;
 mod output;
 mod pair;
 mod parity;
+mod render;
 mod scheme;
 mod svg;
 
@@ -25,7 +26,23 @@ fn main() {
         } => commands::check::run(&files, target, json, strict),
         Command::Optimize { write, json, files } => commands::optimize::run(&files, write, json),
         Command::Pair { json, paths } => commands::pair::run(&paths, json),
-        Command::Freshness { json, file } => commands::freshness::run(&file, json),
+        Command::Freshness {
+            json,
+            timeout,
+            d2_args,
+            drawio_args,
+            plantuml_args,
+            paths,
+        } => commands::freshness::run(
+            &paths,
+            commands::freshness::RenderArgs {
+                d2: cli::words(&d2_args),
+                drawio: cli::words(&drawio_args),
+                plantuml: cli::words(&plantuml_args),
+            },
+            std::time::Duration::from_secs(timeout),
+            json,
+        ),
     };
     match result {
         Ok(code) => std::process::exit(code),
