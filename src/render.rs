@@ -1,14 +1,15 @@
 //! Runs the external renderers (D2, PlantUML, draw.io) for `freshness`.
 //!
-//! No shell is involved. A renderer runs in the directory of the source, so
-//! relative includes resolve, and writes only to a new temporary directory.
+//! No shell is involved. A renderer draws in the directory of the source, so
+//! that relative includes resolve, and is told to write its result to a new
+//! temporary directory.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// The program that renders one kind of source.
@@ -28,6 +29,8 @@ pub enum RenderError {
     Timeout(Renderer, Duration),
     /// The program could not be run, failed, or wrote no output.
     Failed(Renderer, String),
+    /// diagctl was asked to end, and stopped the program.
+    Interrupted(Renderer),
 }
 
 impl RenderError {
@@ -37,6 +40,7 @@ impl RenderError {
             RenderError::NotFound(_) => "renderer_not_found",
             RenderError::Timeout(..) => "renderer_timeout",
             RenderError::Failed(..) => "renderer_failed",
+            RenderError::Interrupted(_) => "interrupted",
         }
     }
 }
@@ -58,6 +62,7 @@ impl std::fmt::Display for RenderError {
                 limit.as_secs()
             ),
             RenderError::Failed(r, why) => write!(f, "{} failed: {why}", r.program()),
+            RenderError::Interrupted(r) => write!(f, "{} was stopped", r.program()),
         }
     }
 }
@@ -118,13 +123,16 @@ impl Renderer {
     }
 
     /// The version that the installed program reports, without a leading `v`.
-    pub fn version(self, limit: Duration) -> Result<String, RenderError> {
+    /// `args` are the options for rendering.
+    pub fn version(self, args: &[String], limit: Duration) -> Result<String, RenderError> {
         let dir = self.temp_dir()?;
         let mut cmd = self.command().map_err(|e| self.failed(e))?;
         cmd.arg(match self {
             Renderer::Plantuml => "-version",
             _ => "--version",
         });
+        // Chromium does not start for root without this option.
+        cmd.args(args.iter().filter(|a| *a == "--no-sandbox"));
         cmd.stdin(Stdio::null());
         let out = self.run(cmd, &dir, limit)?;
         parse_version(&String::from_utf8_lossy(&out))
@@ -157,7 +165,9 @@ impl Renderer {
             }
             Renderer::Plantuml => {
                 // Without -pipe, the output name can come from the source.
-                cmd.args(["-tsvg", "-charset", "UTF-8", "-pipe"]).args(args);
+                // -filename gives the source its name for %filename().
+                cmd.args(["-tsvg", "-charset", "UTF-8", "-pipe", "-filename"]);
+                cmd.arg(name).args(args);
                 cmd.stdin(File::open(source).map_err(|e| self.failed(e))?);
             }
         }
@@ -176,7 +186,7 @@ impl Renderer {
             .map_err(|_| RenderError::Failed(self, "its output is not UTF-8".to_string()))
     }
 
-    /// The shell commands that write the SVG of `source` again.
+    /// The commands for a POSIX shell that write the SVG of `source` again.
     pub fn regenerate(self, source: &Path, args: &[String]) -> String {
         let name = source.file_name().unwrap_or_default();
         let svg = Path::new(name).with_extension("svg");
@@ -185,18 +195,33 @@ impl Renderer {
             .iter()
             .map(|a| format!(" {}", quote(OsStr::new(a))))
             .collect();
+        let program = match std::env::var_os(self.variable()) {
+            Some(path) if !path.is_empty() => quote(
+                std::path::absolute(&path)
+                    .unwrap_or(path.into())
+                    .as_os_str(),
+            ),
+            _ => self.program().to_string(),
+        };
         let render = match self {
-            Renderer::D2 => format!("d2{args} {input} {output}"),
-            Renderer::Drawio => format!("drawio -x -f svg{args} -o {output} {input}"),
+            Renderer::D2 => format!("{program}{args} {input} {output}"),
+            Renderer::Drawio => format!("{program} -x -f svg{args} -o {output} {input}"),
             Renderer::Plantuml => {
-                format!("plantuml -tsvg -charset UTF-8 -pipe{args} < {input} > {output}")
+                // A failure must not leave an empty SVG behind.
+                let new = quote(&dotted(
+                    Path::new(name).with_extension("svg.new").as_os_str(),
+                ));
+                format!(
+                    "{program} -tsvg -charset UTF-8 -pipe -filename {}{args} < {input} > {new} && mv {new} {output}",
+                    quote(name)
+                )
             }
         };
         let dir = crate::pair::parent(source);
         let cd = if dir == Path::new(".") {
             String::new()
         } else {
-            format!("cd {} && ", quote(dir.as_os_str()))
+            format!("cd {} && ", quote(&dotted(dir.as_os_str())))
         };
         format!("{cd}{render} && diagctl optimize --write {output}")
     }
@@ -222,9 +247,13 @@ impl Renderer {
             io::ErrorKind::NotFound => RenderError::NotFound(self),
             _ => self.failed(e),
         })?;
-        let status = wait(&mut child, limit)
-            .map_err(|e| self.failed(e))?
-            .ok_or(RenderError::Timeout(self, limit))?;
+        let status =
+            wait(&mut child, limit)
+                .map_err(|e| self.failed(e))?
+                .ok_or(match interrupted() {
+                    Some(_) => RenderError::Interrupted(self),
+                    None => RenderError::Timeout(self, limit),
+                })?;
         if !status.success() {
             let stderr = std::fs::read(&err).unwrap_or_default();
             let text = excerpt(&String::from_utf8_lossy(&stderr));
@@ -234,15 +263,45 @@ impl Renderer {
     }
 }
 
-/// Waits for `child`. After `limit`, stops it with its child processes and
-/// returns `None`.
+/// The signal that asked diagctl to end, or 0.
+static SIGNAL: AtomicI32 = AtomicI32::new(0);
+
+/// The signal that asked diagctl to end, after [`catch_signals`].
+pub fn interrupted() -> Option<i32> {
+    Some(SIGNAL.load(Ordering::Relaxed)).filter(|&signal| signal != 0)
+}
+
+/// Makes Ctrl-C and similar signals stop the renderer first. It runs in its
+/// own process group, so it does not get the signal from the terminal. On
+/// Windows it does, and nothing is needed.
+pub fn catch_signals() {
+    #[cfg(unix)]
+    {
+        extern "C" fn note(signal: libc::c_int) {
+            SIGNAL.store(signal, Ordering::Relaxed);
+        }
+        let handler = note as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            // SAFETY: the handler only stores to an atomic, which is
+            // async-signal-safe. A signal that was ignored stays ignored.
+            unsafe {
+                if libc::signal(signal, handler) == libc::SIG_IGN {
+                    libc::signal(signal, libc::SIG_IGN);
+                }
+            }
+        }
+    }
+}
+
+/// Waits for `child`. After `limit`, or when diagctl is asked to end, stops it
+/// with its child processes and returns `None`.
 fn wait(child: &mut Child, limit: Duration) -> io::Result<Option<ExitStatus>> {
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
-        if start.elapsed() >= limit {
+        if start.elapsed() >= limit || interrupted().is_some() {
             kill_tree(child);
             child.wait()?;
             return Ok(None);
@@ -285,11 +344,17 @@ fn parse_version(text: &str) -> Option<String> {
 fn excerpt(text: &str) -> String {
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     let line = lines[..lines.len().min(3)].join(" / ");
-    line.chars().filter(|c| !c.is_control()).take(300).collect()
+    printable(&line).chars().take(300).collect()
+}
+
+/// `text` without control characters, which could change the terminal or add
+/// a line that looks like a result.
+pub fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// `name` with "./" before it when it starts with "-".
-fn dotted(name: &OsStr) -> OsString {
+pub fn dotted(name: &OsStr) -> OsString {
     if name.to_string_lossy().starts_with('-') {
         let mut dotted = OsString::from("./");
         dotted.push(name);
@@ -310,19 +375,26 @@ pub fn quote(word: &OsStr) -> String {
     }
 }
 
+/// The number of the next temporary directory of this process.
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
 /// A new directory that only the user can enter, removed when dropped.
 struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> io::Result<TempDir> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
         loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!("diagctl-{}-{n}", std::process::id()));
-            let mut builder = std::fs::DirBuilder::new();
+            // Fails when the path exists, so that nobody can prepare it.
             #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            match builder.create(&path) {
+            let created = {
+                use std::os::unix::fs::DirBuilderExt;
+                std::fs::DirBuilder::new().mode(0o700).create(&path)
+            };
+            #[cfg(not(unix))]
+            let created = std::fs::create_dir(&path);
+            match created {
                 Ok(()) => return Ok(TempDir(std::path::absolute(path)?)),
                 Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(err) => return Err(err),
@@ -360,7 +432,46 @@ mod tests {
     #[test]
     fn excerpt_is_short_and_has_no_control_characters() {
         assert_eq!(excerpt("a\n\n\x1b[31mb\nc\nd"), "a / [31mb / c");
+        assert_eq!(excerpt("a\rb\x07c\u{9b}d"), "abcd");
         assert_eq!(excerpt(&"x".repeat(1000)).len(), 300);
+    }
+
+    #[test]
+    fn quote_protects_every_character_that_a_shell_reads() {
+        assert_eq!(quote(OsStr::new("a-b_c.d2")), "a-b_c.d2");
+        for c in " $`\"\\;&|<>()*?[]{}~#!\n\u{e9}".chars() {
+            let word = format!("a{c}b");
+            assert_eq!(quote(OsStr::new(&word)), format!("'{word}'"));
+        }
+        assert_eq!(quote(OsStr::new("")), "''");
+    }
+
+    #[test]
+    fn a_temporary_directory_is_new_and_private() {
+        let next = NEXT.load(Ordering::Relaxed);
+        let planted: Vec<PathBuf> = (next..next + 3)
+            .map(|n| std::env::temp_dir().join(format!("diagctl-{}-{n}", std::process::id())))
+            .collect();
+        for path in &planted {
+            std::fs::create_dir(path).unwrap();
+        }
+        let dir = TempDir::new().unwrap();
+        for path in &planted {
+            std::fs::remove_dir(path).unwrap();
+        }
+        assert!(dir.0.is_dir() && !planted.contains(&dir.0));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir.0).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+    }
+
+    #[test]
+    fn regenerate_protects_a_leading_dash() {
+        let command = Renderer::D2.regenerate(Path::new("-d/a.d2"), &[]);
+        assert!(command.starts_with("cd ./-d && "), "{command}");
     }
 
     #[test]
@@ -376,7 +487,7 @@ mod tests {
         );
         assert_eq!(
             Renderer::Plantuml.regenerate(Path::new("it's/a b.puml"), &[]),
-            r"cd 'it'\''s' && plantuml -tsvg -charset UTF-8 -pipe < 'a b.puml' > 'a b.svg' && diagctl optimize --write 'a b.svg'"
+            r"cd 'it'\''s' && plantuml -tsvg -charset UTF-8 -pipe -filename 'a b.puml' < 'a b.puml' > 'a b.svg.new' && mv 'a b.svg.new' 'a b.svg' && diagctl optimize --write 'a b.svg'"
         );
     }
 }

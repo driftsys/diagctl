@@ -2,7 +2,6 @@
 //! and, in the ignored tests, with the real renderers (`just test-renderers`).
 
 use assert_cmd::Command;
-use predicates::prelude::*;
 use predicates::str::contains;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -109,7 +108,7 @@ fn a_changed_source_is_stale_and_no_file_is_changed() {
             "FAIL  d2.svg  differs from d2.d2 rendered by d2 1.2.3",
         ))
         .stdout(contains(
-            "      regenerate: d2 d2.d2 d2.svg && diagctl optimize --write d2.svg\n",
+            " d2.d2 d2.svg && diagctl optimize --write d2.svg\n",
         ))
         .stdout(contains("in --drawio-args\n"))
         .stdout(contains("in --plantuml-args\n"))
@@ -142,13 +141,14 @@ fn an_svg_that_is_not_optimized_is_stale() {
     let dir = dir("not-optimized");
     write_pair(&dir, "a", "puml", "a");
     let raw = svg("puml", "a", "").replace("<title>", "<!-- c --><title>");
-    std::fs::write(dir.join("a.svg"), raw).unwrap();
+    std::fs::write(dir.join("a.svg"), &raw).unwrap();
     diagctl(&dir)
         .args(["freshness", "a.svg"])
         .assert()
         .code(1)
         .stdout(contains("but is not optimized\n"))
         .stdout(contains("regenerate: diagctl optimize --write a.svg\n"));
+    assert_eq!(std::fs::read_to_string(dir.join("a.svg")).unwrap(), raw);
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn json_reports_every_field() {
     assert!(find("fail")["regenerate"]
         .as_str()
         .unwrap()
-        .contains("plantuml -tsvg"));
+        .contains(" -tsvg "));
     assert!(find("skip").get("source").is_none());
 }
 
@@ -304,17 +304,163 @@ fn a_renderer_that_hangs_is_stopped_with_its_helper_processes() {
     diagctl(&dir)
         .env("FAKE_MODE", "hang")
         .env("FAKE_BEAT", &beat)
-        .args(["freshness", "--timeout", "2", "a.svg"])
+        .env("FAKE_BEATS", "1200")
+        .args(["freshness", "--timeout", "5", "a.svg"])
         .assert()
         .code(2)
         .stderr(contains(
-            "d2 did not exit within 2 s and was stopped (see --timeout)",
+            "d2 did not exit within 5 s and was stopped (see --timeout)",
         ));
-    // The helper runs for 20 s when it is not stopped.
-    assert!(start.elapsed() < Duration::from_secs(15));
-    let last = std::fs::read(&beat).expect("the helper process ran");
+    // The helper runs for 60 s when it is not stopped.
+    assert!(start.elapsed() < Duration::from_secs(50));
+    assert_stopped(&beat);
+}
+
+/// The helper process that writes `beat` ran and does not run any more.
+fn assert_stopped(beat: &Path) {
+    let last = std::fs::read(beat).expect("the helper process ran");
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(std::fs::read(&beat).unwrap(), last, "the helper still runs");
+    assert_eq!(std::fs::read(beat).unwrap(), last, "the helper still runs");
+}
+
+#[test]
+fn a_version_query_that_hangs_is_stopped() {
+    let dir = dir("hang-version");
+    write_pair(&dir, "a", "d2", "a");
+    diagctl(&dir)
+        .env("FAKE_MODE", "hang-version")
+        .env("FAKE_BEAT", dir.join("beat"))
+        .env("FAKE_BEATS", "600")
+        .args(["freshness", "--timeout", "1", "a.svg"])
+        .assert()
+        .code(2)
+        .stderr(contains("did not exit within 1 s"));
+}
+
+/// The helper keeps the output of the renderer open.
+#[test]
+fn a_helper_that_outlives_the_renderer_does_not_block() {
+    let dir = dir("leave");
+    write_pair(&dir, "a", "puml", "a");
+    let start = Instant::now();
+    diagctl(&dir)
+        .env("FAKE_MODE", "leave")
+        .env("FAKE_BEAT", dir.join("beat"))
+        .env("FAKE_BEATS", "400")
+        .args(["freshness", "a.svg"])
+        .assert()
+        .code(0);
+    assert!(start.elapsed() < Duration::from_secs(15));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_stops_the_renderer_and_removes_its_files() {
+    let dir = dir("signal");
+    write_pair(&dir, "a", "d2", "a");
+    let (beat, tmp) = (dir.join("beat"), dir.join("tmp"));
+    std::fs::create_dir(&tmp).unwrap();
+    for (name, code) in [("INT", 130), ("TERM", 143)] {
+        let _ = std::fs::remove_file(&beat);
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_diagctl"))
+            .current_dir(&dir)
+            .env("DIAGCTL_D2", fake_renderer())
+            .env("FAKE_MODE", "hang")
+            .env("FAKE_BEAT", &beat)
+            .env("FAKE_BEATS", "1200")
+            .env("TMPDIR", &tmp)
+            .args(["freshness", "a.svg"])
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        while !beat.exists() && start.elapsed() < Duration::from_secs(40) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Command::new("kill")
+            .args(["-s", name, &child.id().to_string()])
+            .assert()
+            .success();
+        assert_eq!(child.wait().unwrap().code(), Some(code));
+        assert_stopped(&beat);
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_named_svg_without_a_source_is_an_error_in_any_order() {
+    let dir = dir("order");
+    std::fs::write(dir.join("alone.svg"), svg("", "a", "")).unwrap();
+    for args in [[".", "alone.svg"], ["alone.svg", "."]] {
+        diagctl(&dir)
+            .arg("freshness")
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(contains("alone.svg: no source next to it"));
+    }
+    diagctl(&dir)
+        .args(["freshness", "."])
+        .assert()
+        .code(0)
+        .stdout(contains("0 fresh, 0 stale, 1 skipped"));
+}
+
+#[test]
+fn a_renderer_runs_in_the_directory_of_the_source() {
+    let dir = dir("include");
+    for ext in ["d2", "drawio", "puml"] {
+        write_pair(&dir.join("sub"), ext, ext, "a");
+    }
+    // An include in the current directory is not used.
+    std::fs::write(dir.join("include.txt"), "x").unwrap();
+    diagctl(&dir).args(["freshness", "sub"]).assert().code(0);
+    std::fs::write(dir.join("sub/include.txt"), "x").unwrap();
+    diagctl(&dir)
+        .args(["freshness", "sub"])
+        .assert()
+        .code(1)
+        .stdout(contains("0 fresh, 3 stale"));
+}
+
+#[test]
+fn relative_paths_to_the_renderer_and_the_temporary_directory_work() {
+    let dir = dir("relative");
+    let name = format!("bin/fake{}", std::env::consts::EXE_SUFFIX);
+    std::fs::create_dir(dir.join("bin")).unwrap();
+    std::fs::create_dir(dir.join("tmp")).unwrap();
+    std::fs::copy(fake_renderer(), dir.join(&name)).unwrap();
+    write_pair(&dir.join("sub"), "a", "drawio", "a");
+    diagctl(&dir)
+        .env("DIAGCTL_DRAWIO", &name)
+        .envs(["TMPDIR", "TMP", "TEMP"].map(|v| (v, "tmp")))
+        .args(["freshness", "sub/a.svg"])
+        .assert()
+        .code(0);
+}
+
+#[test]
+fn an_output_option_of_the_user_cannot_redirect_the_render() {
+    let dir = dir("output-option");
+    write_pair(&dir, "a", "drawio", "a");
+    std::fs::write(dir.join("other.svg"), "keep").unwrap();
+    diagctl(&dir)
+        .args(["freshness", "--drawio-args", "-o other.svg", "a.svg"])
+        .assert()
+        .code(0);
+    assert_eq!(std::fs::read(dir.join("other.svg")).unwrap(), b"keep");
+}
+
+#[test]
+fn text_from_an_svg_cannot_add_a_line_to_the_report() {
+    let dir = dir("control");
+    write_pair(&dir, "a", "d2", "a");
+    let forged = svg("d2", "a", "").replace("1.2.3", "1&#10;PASS  a.svg&#x9b;31m");
+    std::fs::write(dir.join("a.svg"), forged).unwrap();
+    diagctl(&dir)
+        .args(["freshness", "a.svg"])
+        .assert()
+        .code(2)
+        .stderr(contains("rendered by d2 1PASS  a.svg31m, but d2 1.2.3"));
 }
 
 #[test]
@@ -379,7 +525,7 @@ fn real_renderer(ext: &str, args: &[&str], source: &str, changed: &str) {
     freshness(false)
         .assert()
         .code(0)
-        .stdout(predicate::str::starts_with("PASS  a.svg"));
+        .stdout(predicates::str::starts_with("PASS  a.svg"));
     std::fs::write(dir.join(format!("a.{ext}")), changed).unwrap();
     freshness(false).assert().code(1);
 }

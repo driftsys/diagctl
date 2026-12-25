@@ -15,7 +15,8 @@ Comparison:
 - Pixels. Rejected: resvg does not draw every element (`<foreignObject>`), and a
   tolerance can report a stale SVG as fresh.
 - Exact bytes after `optimize`. Chosen. draw.io puts a random id (`ge-svg-...`)
-  on the root of each export; that id is replaced by a fixed one on both sides.
+  on the root of each export; in the new render it is replaced by the id of the
+  committed SVG.
 
 An SVG rendered by another D2 version:
 
@@ -52,7 +53,7 @@ Untrusted sources:
   goes to a new temporary directory; no file of the user is changed.
 - A renderer that does not exit within the limit (60 s by default) is stopped
   with its process group (Unix) or process tree (Windows), and its output is not
-  used.
+  used. On Unix, SIGINT, SIGTERM and SIGHUP stop it in the same way.
 - Exit `0` fresh, `1` stale, `2` for any file that could not be compared.
 
 ## Consequences

@@ -1,5 +1,5 @@
 use crate::output::{self, paint, Error, GREEN, RED};
-use crate::render::{RenderError, Renderer};
+use crate::render::{self, printable, RenderError, Renderer};
 use crate::{optimize, pair, svg};
 use anstyle::{AnsiColor, Style};
 use serde::Serialize;
@@ -9,9 +9,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const YELLOW: Style = AnsiColor::Yellow.on_default();
-
-/// The id that replaces the random id of a draw.io export.
-const DRAWIO_ID: &str = "ge-svg-0";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,14 +63,16 @@ enum Comparison {
     Stale,
 }
 
-/// Replaces the random root id of a draw.io export, which differs in each
-/// export, by a fixed one.
-fn without_random_id(text: &str) -> Result<String, roxmltree::Error> {
+/// The root id of a draw.io export, which is random in each export.
+fn random_id(text: &str) -> Result<Option<String>, roxmltree::Error> {
     let doc = svg::parse_xml(text)?;
-    Ok(match doc.root_element().attribute("id") {
-        Some(id) if id.starts_with("ge-svg-") => text.replace(id, DRAWIO_ID),
-        _ => text.to_string(),
-    })
+    let id = doc.root_element().attribute("id").filter(|id| {
+        id.starts_with("ge-svg-")
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    });
+    Ok(id.map(str::to_string))
 }
 
 /// Compares `committed` with `rendered`, the optimized new render. Only equal
@@ -83,14 +82,16 @@ fn compare(
     committed: &str,
     rendered: &str,
 ) -> Result<Comparison, roxmltree::Error> {
-    let normal = |text: &str| match renderer {
-        Renderer::Drawio => without_random_id(text),
-        _ => Ok(text.to_string()),
-    };
-    let rendered = normal(rendered)?;
-    Ok(if normal(committed)? == rendered {
+    let mut rendered = rendered.to_string();
+    if renderer == Renderer::Drawio {
+        // Only the new render is changed. Its id is new, so no label holds it.
+        if let (Some(old), Some(new)) = (random_id(committed)?, random_id(&rendered)?) {
+            rendered = rendered.replace(&new, &old);
+        }
+    }
+    Ok(if committed == rendered {
         Comparison::Fresh
-    } else if normal(&optimize::optimize(committed)?)? == rendered {
+    } else if optimize::optimize(committed)? == rendered {
         Comparison::NotOptimized
     } else {
         Comparison::Stale
@@ -120,10 +121,11 @@ impl Freshness {
         let parse_failed = |err: roxmltree::Error| ("parse_failed", err.to_string());
         let doc = svg::parse_xml(&committed).map_err(parse_failed)?;
         let limit = self.limit;
+        let args = self.args.of(renderer);
         let version = self
             .versions
             .entry(renderer)
-            .or_insert_with(|| renderer.version(limit).map_err(render_failure))
+            .or_insert_with(|| renderer.version(args, limit).map_err(render_failure))
             .clone()?;
         // Only D2 records its version. Another version can draw the same
         // source differently, so the comparison would say nothing.
@@ -136,7 +138,6 @@ impl Freshness {
                 ));
             }
         }
-        let args = self.args.of(renderer);
         let program = renderer.program();
         let rendered = renderer
             .render(source, args, limit)
@@ -160,7 +161,7 @@ impl Freshness {
                 format!("matches {name} ({program} {version}), but is not optimized"),
                 Some(format!(
                     "diagctl optimize --write {}",
-                    crate::render::quote(file.as_os_str())
+                    render::quote(&render::dotted(file.as_os_str()))
                 )),
             ),
             Comparison::Stale => (
@@ -222,6 +223,9 @@ fn collect(paths: &[PathBuf], errors: &mut Vec<Error>) -> Vec<Target> {
             ),
         }
     }
+    // The named ones first, so that the order of the arguments does not decide
+    // whether an SVG without a source is an error.
+    targets.sort_by_key(|t| !t.named);
     let mut seen = HashSet::new();
     // An absolute path has no "." component: "a.svg" and "./a.svg" are one file.
     targets.retain(|t| seen.insert(std::path::absolute(&t.svg).unwrap_or_else(|_| t.svg.clone())));
@@ -232,7 +236,7 @@ fn file_error(file: &Path, code: &'static str, message: String) -> Error {
     let name = file.display().to_string();
     Error {
         code,
-        message: format!("{name}: {message}"),
+        message: printable(&format!("{name}: {message}")),
         file: Some(name),
     }
 }
@@ -241,7 +245,9 @@ fn file_error(file: &Path, code: &'static str, message: String) -> Error {
 /// with the SVG byte by byte. No file of the user is changed. A file that
 /// cannot be compared is an error, and the other files are still compared; an
 /// SVG without a source that was found in a directory is skipped. Exit code:
-/// 2 if any error, otherwise 1 if any SVG is stale, otherwise 0
+/// 2 if any error, otherwise 1 if any SVG is stale, otherwise 0. After a
+/// signal such as Ctrl-C, nothing is reported and the exit code is 128 plus
+/// the signal
 /// (docs/archive/decisions/2026-12-25-freshness-compares-bytes.md).
 pub fn run(
     paths: &[PathBuf],
@@ -256,6 +262,7 @@ pub fn run(
         limit,
         versions: HashMap::new(),
     };
+    render::catch_signals();
     for Target { svg, named } in collect(paths, &mut errors) {
         let result = match pair::sources(&svg) {
             Err(err) => Err(("read_failed", err.to_string())),
@@ -277,6 +284,9 @@ pub fn run(
                 )),
             },
         };
+        if let Some(signal) = render::interrupted() {
+            return Ok(128 + signal);
+        }
         match result {
             Ok(report) => reports.push(report),
             Err((code, message)) => errors.push(file_error(&svg, code, message)),
@@ -295,9 +305,13 @@ pub fn run(
             Status::Fail => paint("FAIL", RED),
             Status::Skip => paint("SKIP", YELLOW),
         };
-        text.push_str(&format!("{tag}  {}  {}\n", report.file, report.detail));
+        text.push_str(&format!(
+            "{tag}  {}  {}\n",
+            printable(&report.file),
+            printable(&report.detail)
+        ));
         if let Some(command) = &report.regenerate {
-            text.push_str(&format!("      regenerate: {command}\n"));
+            text.push_str(&format!("      regenerate: {}\n", printable(command)));
         }
     }
     // As for `pair`: no summary line when errors left nothing to count.
@@ -351,6 +365,28 @@ mod tests {
             compare(Renderer::Drawio, &a, &c).unwrap(),
             Comparison::Stale
         );
+    }
+
+    /// A label that holds the id is part of the drawing.
+    #[test]
+    fn a_label_that_holds_the_id_is_compared() {
+        let old = drawio("ge-svg-old", "<text>ge-svg-old</text>");
+        for label in ["ge-svg-0", "ge-svg-other"] {
+            let new = drawio("ge-svg-new", &format!("<text>{label}</text>"));
+            assert_eq!(
+                compare(Renderer::Drawio, &old, &new).unwrap(),
+                Comparison::Stale
+            );
+        }
+    }
+
+    #[test]
+    fn white_space_is_compared() {
+        let (a, b) = (
+            drawio("a", "<text>a  b</text>"),
+            drawio("a", "<text>a b</text>"),
+        );
+        assert_eq!(compare(Renderer::D2, &a, &b).unwrap(), Comparison::Stale);
     }
 
     #[test]

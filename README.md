@@ -132,10 +132,12 @@ One standalone binary with these subcommands. `pair` needs `git`, and
   `diagctl freshness PATH...` renders the source again, runs `optimize` on the
   result and compares it with the SVG byte by byte. A path is an SVG, a source
   or a directory, which is walked as for `pair`. No file is changed. Each SVG
-  gets one line: `PASS` (fresh), `FAIL` (stale, with the command that writes it
-  again) or `SKIP` (found in a directory and without a source; `pair` reports
-  it). The last line is `N files: F fresh, S stale, K skipped`. Exit `0` nothing
-  stale · `1` ≥1 SVG stale · `2` a file could not be compared.
+  that could be compared gets `PASS` (fresh) or `FAIL` (stale, with a command
+  for a POSIX shell that writes it again). `SKIP` is an SVG that was found in a
+  directory and has no source; `pair` fails it. When there is at least one such
+  line, the output ends with `N files: F fresh, S stale, K skipped`. A file that
+  could not be compared is reported on stderr only. Exit `0` nothing stale · `1`
+  ≥1 SVG stale · `2` a file could not be compared.
 
   | Source    | Renderer   | Path, when not on `PATH` | Options           |
   | --------- | ---------- | ------------------------ | ----------------- |
@@ -150,13 +152,14 @@ One standalone binary with these subcommands. `pair` needs `git`, and
   - **Versions.** Use one renderer version and one operating system, because
     both can change the result, and so can the installed fonts. An SVG that
     records another D2 version is an error (exit `2`). draw.io and PlantUML
-    record no version, so there it is stale.
+    record no version, so there it can be stale.
   - **Line endings.** git can change them on Windows; set `*.svg -text` in
     `.gitattributes`.
   - **Time limit.** `--timeout SECONDS` (default 60) stops a renderer that does
-    not exit.
-  - **Limits.** Only the first page of a draw.io file is compared. A PlantUML
-    file must hold one diagram.
+    not exit. Ctrl-C stops the renderer too.
+  - **Limits.** Only the first page of a draw.io file, or of a PlantUML diagram
+    with `newpage`, is compared. A PlantUML file must hold one diagram, and a D2
+    file with several boards needs `--target` in `--d2-args`.
   - **Untrusted sources.** A source can make its renderer read local files and
     open network connections. In CI, check pull requests from other people only
     in a job without secrets, started by `pull_request` and not
@@ -196,7 +199,7 @@ also when there are errors (the envelope of tblctl
   `status` `pass`, `fail` or `skip`. A skipped SVG has no `source`, `renderer`
   or `renderer_version`, and only a stale SVG has `regenerate`.
 - `summary`: for `check` and `pair`, `{checks, pass, fail}`; for `optimize`,
-  `{files, pass, fail, changed, written}`. for `freshness`,
+  `{files, pass, fail, changed, written}`; for `freshness`,
   `{files, pass, fail, skip}`.
 - `errors`: one object per operational error, with a stable `code`, a `message`
   and, when the error is about one file, `file`. The codes are `read_failed`

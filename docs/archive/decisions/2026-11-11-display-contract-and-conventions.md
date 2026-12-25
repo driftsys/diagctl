@@ -44,7 +44,8 @@ Date: 2026-11-11. Source: cross-tool review of pixctl, tblctl and diagctl.
      `{file, check, layer, status, detail}`, one per check per file; the summary
      is `{checks, pass, fail}`. Error codes are `read_failed`, `parse_failed`
      and `not_implemented` (the `optimize` and `freshness` stubs, with no
-     `file`). Text output does not change in this PR.
+     `file`). Text output does not change in this PR. Since 2026-12-25 there is
+     no stub, and `not_implemented` is not used.
    - Decided 2026-11-28 for the human-output PR, as in tblctl: one summary line
      at the end, counted over every file and left out when no file loads; only
      the state word is coloured; `--strict` is on `check` only.
