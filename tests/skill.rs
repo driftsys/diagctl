@@ -82,8 +82,16 @@ fn inline_commands_are_accepted() {
         .flat_map(|line| line.split('`').skip(1).step_by(2))
         .filter(|code| code.starts_with("diagctl "))
         .collect();
-    assert_eq!(commands.len(), 3, "{commands:?}");
+    assert_eq!(commands.len(), 4, "{commands:?}");
     for command in commands {
+        // `freshness` needs a renderer; the real ones are tested in
+        // tests/freshness.rs. Its options must exist all the same.
+        if command.starts_with("diagctl freshness ") {
+            let help = run(&dir, "diagctl freshness --help").1;
+            assert!(help.contains("diagctl freshness diagram.svg"), "{help}");
+            assert!(SKILL.contains("`--drawio-args ") && help.contains("--drawio-args <ARGS>"));
+            continue;
+        }
         let line = if command.ends_with("--help") {
             command.to_string()
         } else {

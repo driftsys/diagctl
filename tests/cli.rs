@@ -336,14 +336,6 @@ fn ascii_subcommand_is_absent() {
 }
 
 #[test]
-fn stub_freshness_exits_2() {
-    diagctl()
-        .args(["freshness", "tests/fixtures/in-band.svg"])
-        .assert()
-        .code(2);
-}
-
-#[test]
 fn check_d2_clean_exits_0() {
     diagctl()
         .args(["check", "tests/fixtures/d2-clean.svg"])
@@ -657,33 +649,6 @@ fn check_json_lists_results_of_every_file() {
         .iter()
         .all(|r| r["file"] == "tests/fixtures/strip.svg"));
     assert_eq!(v["summary"]["checks"], 22);
-}
-
-#[test]
-fn freshness_stub_json_reports_not_implemented() {
-    let assert = diagctl()
-        .args(["freshness", "--json", "tests/fixtures/in-band.svg"])
-        .assert()
-        .code(2)
-        .stderr(contains("diagctl: freshness: not yet implemented"));
-    let v: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
-    assert_eq!(v["schema"], "diagctl/freshness/v1");
-    assert_eq!(v["results"], serde_json::json!([]));
-    assert_eq!(v["summary"], serde_json::json!({}));
-    let errors = v["errors"].as_array().unwrap();
-    assert_eq!(errors.len(), 1, "{v}");
-    assert_eq!(errors[0]["code"], "not_implemented");
-    assert!(errors[0].get("file").is_none(), "{v}");
-}
-
-#[test]
-fn freshness_stub_text_mode_prints_nothing_on_stdout() {
-    diagctl()
-        .args(["freshness", "tests/fixtures/in-band.svg"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(contains("diagctl: freshness: not yet implemented"));
 }
 
 /// The check ids of text output, in order (header lines skipped).

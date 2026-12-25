@@ -12,6 +12,7 @@ use std::path::PathBuf;
   diagctl check --json docs/diagrams/*.svg
   diagctl optimize --write docs/diagrams/*.svg
   diagctl pair docs/diagrams
+  diagctl freshness docs/diagrams
 
 Documentation: https://github.com/driftsys/diagctl#readme"
 )]
@@ -72,15 +73,62 @@ name.d2, name.drawio or name.puml in the same directory.")]
         #[arg(required = true, value_name = "PATH")]
         paths: Vec<PathBuf>,
     },
-    /// (not yet implemented) Re-render and byte-diff freshness check
+    /// Check that each SVG matches a new render of its source
     #[command(after_help = "Examples:
-  diagctl freshness diagram.svg")]
+  diagctl freshness diagram.svg
+  diagctl freshness docs/diagrams
+  diagctl freshness --d2-args '--layout elk' docs/flow.d2
+
+Renders the source with d2, drawio or plantuml, which must be installed,
+optimizes the result and compares it with the SVG byte by byte. No file is
+changed. DIAGCTL_D2, DIAGCTL_DRAWIO and DIAGCTL_PLANTUML set the path of a
+renderer that is not on PATH.
+
+A renderer can read local files and open network connections when the source
+asks for it: see the README before you run this on untrusted sources.")]
     Freshness {
         /// Print one JSON object on stdout instead of text
         #[arg(long)]
         json: bool,
-        file: PathBuf,
+        /// Seconds after which a renderer that has not exited is stopped
+        #[arg(long, value_name = "SECONDS", default_value_t = 60,
+              value_parser = clap::value_parser!(u64).range(1..=86400))]
+        timeout: u64,
+        /// Options for d2, separated by spaces
+        #[arg(
+            long,
+            value_name = "ARGS",
+            default_value = "",
+            hide_default_value = true,
+            allow_hyphen_values = true
+        )]
+        d2_args: String,
+        /// Options for drawio, separated by spaces
+        #[arg(
+            long,
+            value_name = "ARGS",
+            default_value = "",
+            hide_default_value = true,
+            allow_hyphen_values = true
+        )]
+        drawio_args: String,
+        /// Options for plantuml, separated by spaces
+        #[arg(
+            long,
+            value_name = "ARGS",
+            default_value = "",
+            hide_default_value = true,
+            allow_hyphen_values = true
+        )]
+        plantuml_args: String,
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
     },
+}
+
+/// The words of a `--*-args` value.
+pub fn words(args: &str) -> Vec<String> {
+    args.split_whitespace().map(str::to_string).collect()
 }
 
 /// Display target for `check`.

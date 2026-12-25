@@ -93,6 +93,54 @@ jobs:
       - run: just test
       - run: just lint
 
+  # Run `freshness` with the real renderers, at pinned versions. The other
+  # tests use a fake renderer.
+  renderers:
+    runs-on: ubuntu-latest
+    env:
+      PINNED_D2: 0.7.1
+      D2_SHA256: eb172adf59f38d1e5a70ab177591356754ffaf9bebb84e0ca8b767dfb421dad7
+      PINNED_PUML: 1.2025.7
+      PLANTUML_SHA256: 4edcdda164a4be2f8f954f82868795500ebd49f42306236bf88eac41f7e217a8
+      PINNED_DRAWIO: 30.2.6
+      DRAWIO_SHA256: 2a4e44b931e39bdb76d5acc3b2d097aa26c6bf95812e4cc14cb40fcba0265aae
+      # The runner has no user namespace for the sandbox of Chromium.
+      DRAWIO_TEST_ARGS: --no-sandbox
+    steps:
+      - uses: actions/checkout@v4
+      - name: install the pinned renderers
+        run: |
+          set -euo pipefail
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o d2.tar.gz "https://github.com/terrastruct/d2/releases/download/v${PINNED_D2}/d2-v${PINNED_D2}-linux-amd64.tar.gz"
+          curl -fsSL -o plantuml.jar "https://github.com/plantuml/plantuml/releases/download/v${PINNED_PUML}/plantuml-${PINNED_PUML}.jar"
+          curl -fsSL -o drawio.deb "https://github.com/jgraph/drawio-desktop/releases/download/v${PINNED_DRAWIO}/drawio-amd64-${PINNED_DRAWIO}.deb"
+          sha256sum -c - <<SUMS
+          ${D2_SHA256}  d2.tar.gz
+          ${PLANTUML_SHA256}  plantuml.jar
+          ${DRAWIO_SHA256}  drawio.deb
+          SUMS
+          tar -xzf d2.tar.gz
+          install "d2-v${PINNED_D2}/bin/d2" "$bin/d2"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ./drawio.deb xvfb graphviz >/dev/null
+          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/plantuml.jar" > "$bin/plantuml"
+          printf '#!/bin/sh\nexec xvfb-run -a /usr/bin/drawio "$@"\n' > "$bin/drawio"
+          chmod +x "$bin/plantuml" "$bin/drawio"
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/d2" --version
+          "$bin/plantuml" -version
+          "$bin/drawio" --version --no-sandbox
+      - name: install the pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@${{ env.JUST_VERSION }}
+      - run: just test-renderers
+
   # Compile-verify the static musl release targets on every PR, so a
   # musl-incompatible dependency is caught here instead of at release time.
   # Uses the same cargo-zigbuild cross-compiler as the cargo-dist release build.

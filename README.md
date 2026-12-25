@@ -9,13 +9,12 @@ quality gate — the Phase-2 tooling for the
 > **Status:** `check` runs a deterministic gate of 11 checks (`html`) or 12
 > checks (`markdown`) across Layers 0–2 (no vision, near-zero cost). `optimize`
 > runs a conservative, pixel-checked pass; `pair` checks that each SVG has one
-> committed source; `freshness` is stubbed
-> (**[#16](https://github.com/driftsys/diagctl/issues/16)**).
+> committed source; `freshness` checks that each SVG matches its source.
 
 ## What it does
 
-One standalone binary with these subcommands. Only `pair` needs another program,
-`git`:
+One standalone binary with these subcommands. `pair` needs `git`, and
+`freshness` needs the renderers:
 
 - **`check`** — the diagram gate. Each check prints `PASS`/`FAIL` with a layer
   tag; exit `0` clean · `1` ≥1 check failed · `2` operational error. It takes
@@ -129,8 +128,43 @@ One standalone binary with these subcommands. Only `pair` needs another program,
   [docs/archive/decisions/2026-12-10-pair-command-and-rules.md](docs/archive/decisions/2026-12-10-pair-command-and-rules.md);
   design:
   [docs/archive/specs/2026-12-10-diagctl-pair-design.md](docs/archive/specs/2026-12-10-diagctl-pair-design.md).
-- **`freshness`** — re-render → optimize → byte-diff _(not yet implemented;
-  exit 2)_.
+- **`freshness`** — checks that each SVG still matches its source.
+  `diagctl freshness PATH...` renders the source again, runs `optimize` on the
+  result and compares it with the SVG byte by byte. A path is an SVG, a source
+  or a directory, which is walked as for `pair`. No file is changed. Each SVG
+  gets one line: `PASS` (fresh), `FAIL` (stale, with the command that writes it
+  again) or `SKIP` (found in a directory and without a source; `pair` reports
+  it). The last line is `N files: F fresh, S stale, K skipped`. Exit `0` nothing
+  stale · `1` ≥1 SVG stale · `2` a file could not be compared.
+
+  | Source    | Renderer   | Path, when not on `PATH` | Options           |
+  | --------- | ---------- | ------------------------ | ----------------- |
+  | `.d2`     | `d2`       | `DIAGCTL_D2`             | `--d2-args`       |
+  | `.drawio` | `drawio`   | `DIAGCTL_DRAWIO`         | `--drawio-args`   |
+  | `.puml`   | `plantuml` | `DIAGCTL_PLANTUML`       | `--plantuml-args` |
+
+  - **Options.** An SVG does not record the options it was rendered with. Pass
+    them, for example `--drawio-args "--svg-theme light"`; without them the SVG
+    is stale. The value is split at spaces, without quoting. For D2, options in
+    the source (`vars: d2-config`) need no argument.
+  - **Versions.** Use one renderer version and one operating system, because
+    both can change the result, and so can the installed fonts. An SVG that
+    records another D2 version is an error (exit `2`). draw.io and PlantUML
+    record no version, so there it is stale.
+  - **Line endings.** git can change them on Windows; set `*.svg -text` in
+    `.gitattributes`.
+  - **Time limit.** `--timeout SECONDS` (default 60) stops a renderer that does
+    not exit.
+  - **Limits.** Only the first page of a draw.io file is compared. A PlantUML
+    file must hold one diagram.
+  - **Untrusted sources.** A source can make its renderer read local files and
+    open network connections. In CI, check pull requests from other people only
+    in a job without secrets, started by `pull_request` and not
+    `pull_request_target`. PlantUML can be restricted with its
+    `PLANTUML_SECURITY_PROFILE` variable.
+
+  Decision:
+  [docs/archive/decisions/2026-12-25-freshness-compares-bytes.md](docs/archive/decisions/2026-12-25-freshness-compares-bytes.md).
 
 With `--json`, every command prints one pretty-printed JSON object on stdout,
 also when there are errors (the envelope of tblctl
@@ -157,26 +191,28 @@ also when there are errors (the envelope of tblctl
   text output. `status` is `pass` or `fail`. For `optimize`, one object per
   file, `{file, status, changed, written, bytes_before, bytes_after, detail}`.
   For `pair`, as for `check`, with `check` `pair-naming` or `source-committed`.
+  For `freshness`, one object per SVG,
+  `{file, source, renderer, renderer_version, status, detail, regenerate}`, with
+  `status` `pass`, `fail` or `skip`. A skipped SVG has no `source`, `renderer`
+  or `renderer_version`, and only a stale SVG has `regenerate`.
 - `summary`: for `check` and `pair`, `{checks, pass, fail}`; for `optimize`,
-  `{files, pass, fail, changed, written}`. `freshness` gives empty `results` and
-  `summary`.
+  `{files, pass, fail, changed, written}`. for `freshness`,
+  `{files, pass, fail, skip}`.
 - `errors`: one object per operational error, with a stable `code`, a `message`
   and, when the error is about one file, `file`. The codes are `read_failed`
   (including a file that is not UTF-8 text), `parse_failed`, `write_failed`
   (`optimize --write`), `not_svg`, `not_a_repository`, `git_failed` and
-  `git_not_found` (`pair`; the last has no `file`) and `not_implemented`
-  (`freshness`). Each error is also printed on stderr as `diagctl: <message>`.
+  `git_not_found` (`pair`; the last has no `file`), and for `freshness`
+  `unsupported_file`, `no_source`, `ambiguous_source`, `no_svg`,
+  `renderer_not_found`, `renderer_failed`, `renderer_timeout` and
+  `renderer_version_mismatch`. Each error is also printed on stderr as
+  `diagctl: <message>`.
 - The exit codes are the same as in text mode. Argument errors (an unknown flag,
   a missing `FILE` argument) are printed by the argument parser as text, with
   exit 2 and no JSON.
 
 It **reimplements** these checks in one binary rather than gluing svgo / svglint
 / xmllint / contrast tools together — so consumers get a single gate.
-
-### Not yet implemented
-
-- **`freshness`** subcommand body
-  ([#16](https://github.com/driftsys/diagctl/issues/16)).
 
 ## Install
 
@@ -244,10 +280,12 @@ just build             # full local gate (toolchain, prim, fmt, compile, test, c
 just verify            # commit-message lint + full gate, before opening a PR
 cargo run -- check path/to/*.svg         # exit 0 pass / 1 fail / 2 error
 cargo run -- pair docs/                  # source+SVG pairs, same exit codes
+cargo run -- freshness docs/             # render again and compare, same exit codes
 ```
 
 `check` runs eleven checks from the table above for `html` and twelve for
-`markdown`. `freshness` is stubbed (exit 2) pending a later milestone.
+`markdown`. The tests of `freshness` use a fake renderer; `just test-renderers`
+runs it with the real ones, which must be installed.
 
 ## License
 

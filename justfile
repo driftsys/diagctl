@@ -37,6 +37,10 @@ compile:
 test:
     cargo test --all --locked
 
+# Test `freshness` with the real d2, plantuml and drawio, which must be on PATH.
+test-renderers:
+    cargo test --locked --test freshness -- --ignored
+
 # Lint the install scripts.
 shellcheck:
     shellcheck -x install.sh bootstrap .githooks/pre-push-gate.sh tests/install/install_test.sh

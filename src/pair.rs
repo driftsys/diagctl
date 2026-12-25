@@ -19,7 +19,7 @@ pub const SOURCE_EXTENSIONS: [&str; 3] = ["d2", "drawio", "puml"];
 const SKIPPED_DIRS: [&str; 2] = ["node_modules", "target"];
 
 /// The directory that holds `file`: `.` for a bare file name.
-fn parent(file: &Path) -> &Path {
+pub fn parent(file: &Path) -> &Path {
     match file.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
         _ => Path::new("."),

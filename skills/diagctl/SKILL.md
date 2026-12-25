@@ -84,6 +84,22 @@ Always name the target.
 - **No source:** search the repository and its history. If there is none, draw
   the diagram again in D2 or PlantUML, and tell the user that it was redrawn.
 
+## Check an existing diagram against its source
+
+`diagctl freshness docs/flow.svg` renders the source again and fails when the
+SVG no longer matches it. It needs the renderer, and it changes no file. Use it
+for an SVG that you did not just render.
+
+- Pass the options that the SVG was rendered with, for example
+  `--drawio-args "--svg-theme light"`. Without them, the SVG is reported as
+  stale.
+- `FAIL` prints the command that writes the SVG again. Before you run it, check
+  that the options are right, and afterwards look at the image.
+- Another renderer version or another operating system can also give `FAIL`. If
+  the source did not change, tell the user instead of rendering again.
+- Do not run it on a source that you do not trust: the renderer can read local
+  files.
+
 `diagctl check --help` lists every option. Exit code 1 means that a check
 failed, and 2 that a file could not be checked.
 
