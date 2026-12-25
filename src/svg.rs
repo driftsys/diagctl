@@ -72,15 +72,18 @@ impl Svg {
 }
 
 /// The ids that `Svg::tree` gives to the group of a draw.io cell and to the path
-/// of a draw.io line.
+/// of a line in draw.io or D2, and the id of the text that a draw.io export holds in
+/// case the reader cannot show the HTML label.
 pub const CELL_ID: &str = "diagctl-cell";
 pub const LINE_ID: &str = "diagctl-line";
+pub const FALLBACK_ID: &str = "diagctl-fallback";
 
-/// Adds ids to a draw.io export, because usvg keeps no other attribute. Only the
-/// path of a line has `pointer-events="stroke"`. An element that has an id keeps
+/// Adds ids to the output of draw.io and D2, because usvg keeps no other attribute.
+/// In draw.io, only the path of a line has `pointer-events="stroke"`. An element that has an id keeps
 /// it and is not marked.
 fn mark_cells(raw: Cow<'_, str>) -> Cow<'_, str> {
-    if !raw.contains("data-cell-id") {
+    let marks = ["data-cell-id", "\"connection", "<switch"];
+    if !marks.iter().any(|m| raw.contains(m)) {
         return raw;
     }
     let Ok(doc) = parse_xml(&raw) else {
@@ -92,8 +95,14 @@ fn mark_cells(raw: Cow<'_, str>) -> Cow<'_, str> {
         .filter_map(|n| {
             let id = if n.has_attribute("data-cell-id") {
                 CELL_ID
-            } else if n.attribute("pointer-events") == Some("stroke") {
+            } else if n.attribute("pointer-events") == Some("stroke")
+                || n.attribute("class")
+                    .is_some_and(|c| c.split_whitespace().any(|c| c == "connection"))
+            {
                 LINE_ID
+            } else if n.has_tag_name("text") && n.parent().is_some_and(|p| p.has_tag_name("switch"))
+            {
+                FALLBACK_ID
             } else {
                 return None;
             };
@@ -143,6 +152,13 @@ const BUNDLED_FAMILY: &str = "DejaVu Sans";
 /// are unaffected.
 pub fn shaped_tree(svg: &Svg) -> anyhow::Result<usvg::Tree> {
     Ok(usvg::Tree::from_str(&svg.raw, &bundled_font_options())?)
+}
+
+/// Like `shaped_tree`, but with the colours of the scheme and the draw.io cells
+/// that `Svg::tree` has, so that nodes and lines can be told apart.
+pub fn shaped_tree_with_cells(svg: &Svg) -> anyhow::Result<usvg::Tree> {
+    let marked = mark_cells(scheme::resolve_colours(&svg.raw, svg.scheme));
+    Ok(usvg::Tree::from_str(&marked, &bundled_font_options())?)
 }
 
 /// usvg options whose font DB holds only the bundled font, which every
