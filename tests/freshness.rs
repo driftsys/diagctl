@@ -49,7 +49,7 @@ fn svg(ext: &str, text: &str, options: &str) -> String {
     )
 }
 
-/// Writes a source and its SVG, made by the renderer and `optimize`.
+/// Writes a source and the optimized SVG that the fake renderer makes of it.
 fn write_pair(dir: &Path, name: &str, ext: &str, text: &str) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join(format!("{name}.{ext}")), text).unwrap();
@@ -343,13 +343,20 @@ fn a_helper_that_outlives_the_renderer_does_not_block() {
     let dir = dir("leave");
     write_pair(&dir, "a", "puml", "a");
     let start = Instant::now();
-    diagctl(&dir)
+    // On Windows the helper also inherits the output of diagctl, so reading
+    // that output here would wait for the helper.
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_diagctl"))
+        .current_dir(&dir)
+        .env("DIAGCTL_PLANTUML", fake_renderer())
         .env("FAKE_MODE", "leave")
         .env("FAKE_BEAT", dir.join("beat"))
         .env("FAKE_BEATS", "400")
         .args(["freshness", "a.svg"])
-        .assert()
-        .code(0);
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
     assert!(start.elapsed() < Duration::from_secs(15));
 }
 
@@ -380,7 +387,10 @@ fn a_signal_stops_the_renderer_and_removes_its_files() {
             .args(["-s", name, &child.id().to_string()])
             .assert()
             .success();
+        let start = Instant::now();
         assert_eq!(child.wait().unwrap().code(), Some(code));
+        // Without the signal, the time limit is 60 s.
+        assert!(start.elapsed() < Duration::from_secs(30));
         assert_stopped(&beat);
         assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
     }

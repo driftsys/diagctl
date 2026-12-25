@@ -134,10 +134,10 @@ One standalone binary with these subcommands. `pair` needs `git`, and
   or a directory, which is walked as for `pair`. No file is changed. Each SVG
   that could be compared gets `PASS` (fresh) or `FAIL` (stale, with a command
   for a POSIX shell that writes it again). `SKIP` is an SVG that was found in a
-  directory and has no source; `pair` fails it. When there is at least one such
-  line, the output ends with `N files: F fresh, S stale, K skipped`. A file that
-  could not be compared is reported on stderr only. Exit `0` nothing stale · `1`
-  ≥1 SVG stale · `2` a file could not be compared.
+  directory and has no source; `pair` fails it. The output ends with
+  `N files: F fresh, S stale, K skipped`. A file that could not be compared is
+  reported as an error instead. Exit `0` nothing stale · `1` ≥1 SVG stale · `2`
+  a file could not be compared.
 
   | Source    | Renderer   | Path, when not on `PATH` | Options           |
   | --------- | ---------- | ------------------------ | ----------------- |
@@ -156,9 +156,10 @@ One standalone binary with these subcommands. `pair` needs `git`, and
   - **Line endings.** git can change them on Windows; set `*.svg -text` in
     `.gitattributes`.
   - **Time limit.** `--timeout SECONDS` (default 60) stops a renderer that does
-    not exit. Ctrl-C stops the renderer too.
+    not exit. Ctrl-C stops the renderer too; on Windows, a temporary directory
+    `diagctl-*` then stays.
   - **Limits.** Only the first page of a draw.io file, or of a PlantUML diagram
-    with `newpage`, is compared. A PlantUML file must hold one diagram, and a D2
+    with `newpage`, is rendered. A PlantUML file must hold one diagram, and a D2
     file with several boards needs `--target` in `--d2-args`.
   - **Untrusted sources.** A source can make its renderer read local files and
     open network connections. In CI, check pull requests from other people only

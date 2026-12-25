@@ -207,12 +207,9 @@ impl Renderer {
             Renderer::D2 => format!("{program}{args} {input} {output}"),
             Renderer::Drawio => format!("{program} -x -f svg{args} -o {output} {input}"),
             Renderer::Plantuml => {
-                // A failure must not leave an empty SVG behind.
-                let new = quote(&dotted(
-                    Path::new(name).with_extension("svg.new").as_os_str(),
-                ));
+                // The SVG is written only after PlantUML has succeeded.
                 format!(
-                    "{program} -tsvg -charset UTF-8 -pipe -filename {}{args} < {input} > {new} && mv {new} {output}",
+                    "svg=$({program} -tsvg -charset UTF-8 -pipe -filename {}{args} < {input}) && printf '%s\\n' \"$svg\" > {output}",
                     quote(name)
                 )
             }
@@ -273,7 +270,7 @@ pub fn interrupted() -> Option<i32> {
 
 /// Makes Ctrl-C and similar signals stop the renderer first. It runs in its
 /// own process group, so it does not get the signal from the terminal. On
-/// Windows it does, and nothing is needed.
+/// Windows it does, but the temporary directory stays.
 pub fn catch_signals() {
     #[cfg(unix)]
     {
@@ -487,7 +484,7 @@ mod tests {
         );
         assert_eq!(
             Renderer::Plantuml.regenerate(Path::new("it's/a b.puml"), &[]),
-            r"cd 'it'\''s' && plantuml -tsvg -charset UTF-8 -pipe -filename 'a b.puml' < 'a b.puml' > 'a b.svg.new' && mv 'a b.svg.new' 'a b.svg' && diagctl optimize --write 'a b.svg'"
+            r#"cd 'it'\''s' && svg=$(plantuml -tsvg -charset UTF-8 -pipe -filename 'a b.puml' < 'a b.puml') && printf '%s\n' "$svg" > 'a b.svg' && diagctl optimize --write 'a b.svg'"#
         );
     }
 }

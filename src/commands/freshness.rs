@@ -84,7 +84,8 @@ fn compare(
 ) -> Result<Comparison, roxmltree::Error> {
     let mut rendered = rendered.to_string();
     if renderer == Renderer::Drawio {
-        // Only the new render is changed. Its id is new, so no label holds it.
+        // Only the new render is changed. draw.io has just made its id at
+        // random, so no label can hold it.
         if let (Some(old), Some(new)) = (random_id(committed)?, random_id(&rendered)?) {
             rendered = rendered.replace(&new, &old);
         }
@@ -191,7 +192,7 @@ struct Target {
     named: bool,
 }
 
-/// Lists the SVG files to compare, each once: an SVG as given, the SVG of a
+/// Lists the SVG files to compare, each path once: an SVG as given, the SVG of a
 /// source, and the SVG files under a directory.
 fn collect(paths: &[PathBuf], errors: &mut Vec<Error>) -> Vec<Target> {
     let mut targets = Vec::new();

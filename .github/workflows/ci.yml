@@ -104,7 +104,7 @@ jobs:
       PLANTUML_SHA256: 4edcdda164a4be2f8f954f82868795500ebd49f42306236bf88eac41f7e217a8
       PINNED_DRAWIO: 30.2.6
       DRAWIO_SHA256: 2a4e44b931e39bdb76d5acc3b2d097aa26c6bf95812e4cc14cb40fcba0265aae
-      # The runner has no user namespace for the sandbox of Chromium.
+      # The sandbox of Chromium does not work on every CI runner.
       DRAWIO_TEST_ARGS: --no-sandbox
     steps:
       - uses: actions/checkout@v4
