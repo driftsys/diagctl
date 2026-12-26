@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.3] (2026-12-25)
+
+Maintenance release with no user-facing changes.
+
+[0.3.3]: https://github.com/driftsys/diagctl/compare/v0.3.2...v0.3.3
+
 ## [0.3.2] (2026-12-25)
 
 ### Features
